@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from app.common import extract_input_text
+from app.common import extract_input_text, pick_tool_call
 from app.errors import (
     InvalidRequestBody,
     openai_http_error,
@@ -17,10 +17,14 @@ from app.errors import (
     require_json_object,
 )
 from app.openai import builders, catalog
-from app.scenarios import parse_scenario
+from app.scenarios import TOOL_SCENARIOS, finish_tool_turn, parse_scenario
 from app.schemas import OpenAIChatCompletionRequest, OpenAILegacyCompletionRequest
 
 DEFAULT_PORT = 8011
+
+
+async def request_text(request: Request) -> str:
+    return (await request.body()).decode("utf-8", errors="replace")
 
 
 async def health(_: Request) -> Response:
@@ -48,7 +52,10 @@ async def retrieve_model(request: Request) -> Response:
 
 async def create_chat_completion(request: Request) -> Response:
     payload = OpenAIChatCompletionRequest.model_validate(await request.json())
-    scenario = parse_scenario(payload.model)
+    scenario = finish_tool_turn(parse_scenario(payload.model), payload.messages)
+    tool_call = pick_tool_call(
+        payload.tools, scenario.name, await request_text(request)
+    )
     error_response = catalog.maybe_raise_error(scenario)
     if error_response is not None:
         return JSONResponse(
@@ -57,11 +64,13 @@ async def create_chat_completion(request: Request) -> Response:
 
     if payload.stream:
         return StreamingResponse(
-            builders.stream_chat_completion(scenario, payload.messages),
+            builders.stream_chat_completion(scenario, payload.messages, tool_call),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    return JSONResponse(builders.build_chat_completion(scenario, payload.messages))
+    return JSONResponse(
+        builders.build_chat_completion(scenario, payload.messages, tool_call)
+    )
 
 
 async def create_legacy_completion(request: Request) -> Response:
@@ -145,12 +154,24 @@ async def create_response(request: Request) -> Response:
         )
 
     input_value = payload.get("input", "")
-    prompt_text = extract_input_text(input_value)
-    output_text = builders.assistant_text(scenario, prompt_text)
+    scenario = finish_tool_turn(scenario, input_value)
+    tool_item = None
+    output_text = ""
+    if scenario.name in TOOL_SCENARIOS:
+        tool_call = pick_tool_call(
+            payload.get("tools"), scenario.name, await request_text(request)
+        )
+        tool_item = builders.function_call_item(
+            *builders.serialize_tool_call(scenario, tool_call)
+        )
+    else:
+        output_text = builders.assistant_text(scenario, extract_input_text(input_value))
 
     if payload.get("stream"):
         return StreamingResponse(
-            builders.stream_response(scenario, input_value, output_text),
+            builders.stream_response_tool_call(scenario, input_value, tool_item)
+            if tool_item
+            else builders.stream_response(scenario, input_value, output_text),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -160,6 +181,7 @@ async def create_response(request: Request) -> Response:
         input_value=input_value,
         output_text=output_text,
         scenario=scenario,
+        tool_item=tool_item,
     )
     public_record = {
         key: value for key, value in record.items() if not key.startswith("_")

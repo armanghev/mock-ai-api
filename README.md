@@ -95,6 +95,64 @@ curl http://127.0.0.1:8011/v1/chat/completions \
   }'
 ```
 
+Tool scenarios pick a tool from the request's `tools` and fill in arguments that
+match its JSON schema, so the call is one the client can actually run. Without
+tools, the mock calls a `Write` tool. Once the client sends a tool result back
+(`function_call_output`, a `tool` message, or a `tool_result` block), the same
+model replies with text, so an agent loop ends after one tool call.
+
+- `mock-tool-call` / `mock-tool-use` run `date` through the agent's shell tool
+  (`exec_command`, `shell`, `shell_command`, `Bash`, `bash`).
+- `mock-edit` creates `mock-ai-api.txt` in the agent's working directory through
+  its file tool (`Write`, `write`, or a Codex `apply_patch`).
+- `mock-tool-approval` (Responses) asks Codex to run `date` outside the sandbox.
+
+## Testing coding agents
+
+Point the agent's base URL at the mock and pick a scenario through the model name.
+
+| Agent | API | What needs approval |
+| --- | --- | --- |
+| Codex | `/v1/responses` | `gpt-5:mock-tool-approval` (with `-c approval_policy=on-request`). `gpt-5:mock-edit` is blocked in a read-only sandbox. |
+| Claude Code | `/v1/messages` | `claude-sonnet-4-20250514:mock-edit` (`date` counts as read-only) |
+| OpenCode | `/v1/chat/completions` | `gpt-4.1:mock-edit` when edits ask for permission |
+
+Codex:
+
+```bash
+codex exec \
+  -c model_provider=mock \
+  -c model_providers.mock.name=mock \
+  -c model_providers.mock.base_url=http://127.0.0.1:8011/v1 \
+  -c model_providers.mock.wire_api=responses \
+  -m gpt-5:mock-tool-call "run a command"
+```
+
+Claude Code:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:8012 ANTHROPIC_API_KEY=mock-key \
+  claude -p "edit a file" --model claude-sonnet-4-20250514:mock-edit
+```
+
+OpenCode, with this in the project's `opencode.json`:
+
+```json
+{
+  "provider": {
+    "mock": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "http://127.0.0.1:8011/v1", "apiKey": "mock-key" },
+      "models": { "gpt-4.1:mock-tool-call": {}, "gpt-4.1:mock-edit": {} }
+    }
+  }
+}
+```
+
+```bash
+opencode run -m mock/gpt-4.1:mock-edit "edit a file"
+```
+
 Create an Anthropic-compatible message:
 
 ```bash
@@ -120,6 +178,10 @@ examples, and advertised scenario models.
 | `mock-text` | openai | `/v1/chat/completions` | text | — | `gpt-4.1:mock-text` | Returns a fixed greeting. |
 | `mock-tool-call` | openai | `/v1/chat/completions` | tool call | — | `gpt-4.1:mock-tool-call` | Returns one function tool call. |
 | `mock-tool-stream` | openai | `/v1/chat/completions` | stream | — | `gpt-4.1:mock-tool-stream` | Streams function tool-call deltas. |
+| `mock-tool-call` | openai | `/v1/responses` | tool call | — | `gpt-5:mock-tool-call` | Streams a `function_call` for a declared tool, then text after its output. |
+| `mock-tool-approval` | openai | `/v1/responses` | tool call | — | `gpt-5:mock-tool-approval` | Like `mock-tool-call`, but asks Codex to run the command unsandboxed. |
+| `mock-edit` | openai | `/v1/chat/completions` | tool call | — | `gpt-4.1:mock-edit` | Calls a file-writing tool (`Write`, `write`, or `apply_patch`), then text. |
+| `mock-edit` | openai | `/v1/responses` | tool call | — | `gpt-5:mock-edit` | Calls a file-writing tool (`Write`, `write`, or `apply_patch`), then text. |
 | `mock-bad-tool-json` | openai | `/v1/chat/completions` | tool call | — | `gpt-4.1:mock-bad-tool-json` | Returns intentionally malformed tool arguments. |
 | `mock-delay` | openai | `/v1/chat/completions` | delay | — | `gpt-4.1:mock-delay` | Adds deterministic streaming delay. |
 | `mock-400` | openai | `/v1/chat/completions` | error | 400 | `gpt-4.1:mock-400` | Returns an invalid-request error. |
@@ -130,6 +192,7 @@ examples, and advertised scenario models.
 | `mock-text` | anthropic | `/v1/messages` | text | — | `claude-sonnet-4-20250514:mock-text` | Returns a fixed greeting. |
 | `mock-anthropic-stream` | anthropic | `/v1/messages` | stream | — | `claude-sonnet-4-20250514:mock-anthropic-stream` | Streams text in Anthropic event order. |
 | `mock-tool-use` | anthropic | `/v1/messages` | tool call | — | `claude-sonnet-4-20250514:mock-tool-use` | Returns one tool-use content block. |
+| `mock-edit` | anthropic | `/v1/messages` | tool call | — | `claude-sonnet-4-20250514:mock-edit` | Calls a file-writing tool (`Write`, `write`, or `apply_patch`), then text. |
 | `mock-tool-stream` | anthropic | `/v1/messages` | stream | — | `claude-sonnet-4-20250514:mock-tool-stream` | Streams tool-use JSON deltas. |
 | `mock-delay` | anthropic | `/v1/messages` | delay | — | `claude-sonnet-4-20250514:mock-delay` | Adds deterministic streaming delay. |
 | `mock-stream-error` | anthropic | `/v1/messages` | error | — | `claude-sonnet-4-20250514:mock-stream-error` | Emits an API error event after streaming begins. |
