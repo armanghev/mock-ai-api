@@ -11,22 +11,25 @@ from app.common import (
     generate_id,
     openai_sse,
     stream_with_delay,
-    pick_tool_call,
+    DEFAULT_TOOL_CALL,
+    TOOL_RESULT_REPLY,
     unix_timestamp,
 )
-from app.scenarios import Scenario
+from app.scenarios import TOOL_DONE_SCENARIO, TOOL_SCENARIOS, Scenario
 
 
 def build_chat_completion(
-    scenario: Scenario, messages: list[dict[str, Any]], tools: Any = None
+    scenario: Scenario,
+    messages: list[dict[str, Any]],
+    tool_call: tuple[str, dict[str, Any]] = DEFAULT_TOOL_CALL,
 ) -> dict[str, Any]:
     prompt_text = extract_prompt_text(messages)
     prompt_tokens = estimate_tokens(prompt_text)
     completion_id = generate_id("chatcmpl_")
     created = unix_timestamp()
 
-    if scenario.name in {"mock-tool-call", "mock-bad-tool-json", "mock-tool-stream"}:
-        name, arguments = tool_arguments(scenario, tools)
+    if scenario.name in TOOL_SCENARIOS:
+        name, arguments = serialize_tool_call(scenario, tool_call)
         return {
             "id": completion_id,
             "object": "chat.completion",
@@ -174,7 +177,7 @@ def build_image_generation(model: str, prompt: str) -> dict[str, Any]:
 async def stream_chat_completion(
     scenario: Scenario,
     messages: list[dict[str, Any]],
-    tools: Any = None,
+    tool_call: tuple[str, dict[str, Any]] = DEFAULT_TOOL_CALL,
 ) -> AsyncIterator[str]:
     prompt_text = extract_prompt_text(messages)
     prompt_tokens = estimate_tokens(prompt_text)
@@ -182,14 +185,14 @@ async def stream_chat_completion(
     created = unix_timestamp()
     events: list[str] = []
 
-    if scenario.name == "mock-tool-stream":
+    if scenario.name in TOOL_SCENARIOS:
         events.extend(
             _tool_stream_events(
                 completion_id=completion_id,
                 created=created,
                 model=scenario.base_model,
                 prompt_tokens=prompt_tokens,
-                tools=tools,
+                tool_call=serialize_tool_call(scenario, tool_call),
             )
         )
     else:
@@ -524,10 +527,10 @@ def chunk_json(serialized: str) -> list[str]:
     return [serialized[index : index + 8] for index in range(0, len(serialized), 8)]
 
 
-def tool_arguments(scenario: Scenario, tools: Any) -> tuple[str, str]:
-    name, arguments = pick_tool_call(
-        tools, escalate=scenario.name == "mock-tool-approval"
-    )
+def serialize_tool_call(
+    scenario: Scenario, tool_call: tuple[str, dict[str, Any]]
+) -> tuple[str, str]:
+    name, arguments = tool_call
     serialized = json.dumps(arguments)
     if scenario.name == "mock-bad-tool-json":
         serialized = serialized[:-1]  # drop the closing brace
@@ -539,6 +542,8 @@ def assistant_text(
 ) -> str:
     if scenario.name == "mock-text":
         return "Hello. It's nice to meet you."
+    if scenario.name == TOOL_DONE_SCENARIO:
+        return TOOL_RESULT_REPLY
     return f"{prefix}{prompt_text or 'empty prompt'}"
 
 
@@ -548,9 +553,9 @@ def _tool_stream_events(
     created: int,
     model: str,
     prompt_tokens: int,
-    tools: Any,
+    tool_call: tuple[str, str],
 ) -> list[str]:
-    name, arguments = pick_tool_call(tools)
+    name, arguments = tool_call
     call_id = generate_id("call_")
     events: list[str] = []
     events.append(
@@ -592,7 +597,7 @@ def _tool_stream_events(
             }
         )
     )
-    for fragment in chunk_json(json.dumps(arguments)):
+    for fragment in chunk_json(arguments):
         events.append(
             openai_sse(
                 {

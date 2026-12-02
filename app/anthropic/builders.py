@@ -10,20 +10,23 @@ from app.common import (
     estimate_tokens,
     extract_prompt_text,
     generate_id,
-    pick_tool_call,
+    DEFAULT_TOOL_CALL,
+    TOOL_RESULT_REPLY,
     stream_with_delay,
 )
-from app.scenarios import Scenario
+from app.scenarios import TOOL_DONE_SCENARIO, TOOL_SCENARIOS, Scenario
 
 
 def build_message(
-    scenario: Scenario, messages: list[dict[str, Any]], tools: Any = None
+    scenario: Scenario,
+    messages: list[dict[str, Any]],
+    tool_call: tuple[str, dict[str, Any]] = DEFAULT_TOOL_CALL,
 ) -> dict[str, Any]:
     prompt_text = extract_prompt_text(messages)
     input_tokens = estimate_tokens(prompt_text)
 
-    if scenario.name in {"mock-tool-use", "mock-tool-stream"}:
-        name, tool_input = pick_tool_call(tools)
+    if scenario.name in TOOL_SCENARIOS:
+        name, tool_input = tool_call
         return {
             "id": generate_id("msg_"),
             "type": "message",
@@ -64,7 +67,9 @@ def count_tokens(messages: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 async def stream_message(
-    scenario: Scenario, messages: list[dict[str, Any]], tools: Any = None
+    scenario: Scenario,
+    messages: list[dict[str, Any]],
+    tool_call: tuple[str, dict[str, Any]] = DEFAULT_TOOL_CALL,
 ) -> AsyncIterator[str]:
     prompt_text = extract_prompt_text(messages)
     input_tokens = estimate_tokens(prompt_text)
@@ -79,9 +84,9 @@ async def stream_message(
         )
         return
 
-    if scenario.name in {"mock-tool-stream", "mock-tool-use"}:
+    if scenario.name in TOOL_SCENARIOS:
         async for event in stream_with_delay(
-            _tool_stream_events(scenario, input_tokens, tools),
+            _tool_stream_events(scenario, input_tokens, tool_call),
             scenario_name=scenario.name,
         ):
             yield event
@@ -111,6 +116,8 @@ def _assistant_text(
 ) -> str:
     if scenario.name in {"mock-text", "mock-anthropic-stream"}:
         return "Hello. It's nice to meet you."
+    if scenario.name == TOOL_DONE_SCENARIO:
+        return TOOL_RESULT_REPLY
     return f"{prefix}{prompt_text or 'empty prompt'}"
 
 
@@ -180,10 +187,12 @@ def _text_stream_events(
     return events
 
 
-def _tool_stream_events(scenario: Scenario, input_tokens: int, tools: Any) -> list[str]:
+def _tool_stream_events(
+    scenario: Scenario, input_tokens: int, tool_call: tuple[str, dict[str, Any]]
+) -> list[str]:
     message_id = generate_id("msg_")
     tool_id = generate_id("toolu_")
-    name, tool_input = pick_tool_call(tools)
+    name, tool_input = tool_call
     serialized = json.dumps(tool_input)
     events: list[str] = []
     events.append(anthropic_sse("ping", {"type": "ping"}))

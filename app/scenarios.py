@@ -1,10 +1,24 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, replace
+from typing import Any, Literal
+
+from app.common import ends_with_tool_output
 
 
 DEFAULT_SCENARIO = "mock-text"
+TOOL_SCENARIOS = frozenset(
+    {
+        "mock-tool-call",
+        "mock-tool-approval",
+        "mock-tool-stream",
+        "mock-bad-tool-json",
+        "mock-tool-use",
+        "mock-edit",
+    }
+)
+# Internal: a tool scenario whose tool result came back; the model answers in text.
+TOOL_DONE_SCENARIO = "mock-tool-done"
 PROVIDERS = ("openai", "anthropic")
 Provider = Literal["openai", "anthropic"]
 ResponseMode = Literal["text", "tool call", "stream", "delay", "error"]
@@ -61,6 +75,22 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "/v1/responses",
         "tool call",
         "gpt-5:mock-tool-approval",
+    ),
+    ScenarioDefinition(
+        "mock-edit",
+        "Calls a file-writing tool (Write, write, or apply_patch), then text.",
+        "openai",
+        "/v1/chat/completions",
+        "tool call",
+        "gpt-4.1:mock-edit",
+    ),
+    ScenarioDefinition(
+        "mock-edit",
+        "Calls a file-writing tool (Write, write, or apply_patch), then text.",
+        "openai",
+        "/v1/responses",
+        "tool call",
+        "gpt-5:mock-edit",
     ),
     ScenarioDefinition(
         "mock-bad-tool-json",
@@ -146,6 +176,14 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "/v1/messages",
         "tool call",
         "claude-sonnet-4-20250514:mock-tool-use",
+    ),
+    ScenarioDefinition(
+        "mock-edit",
+        "Calls a file-writing tool (Write, write, or apply_patch), then text.",
+        "anthropic",
+        "/v1/messages",
+        "tool call",
+        "claude-sonnet-4-20250514:mock-edit",
     ),
     ScenarioDefinition(
         "mock-tool-stream",
@@ -269,6 +307,13 @@ def parse_scenario(model: str) -> Scenario:
     return Scenario(
         raw_model=model, base_model=base_model, name=scenario_name or DEFAULT_SCENARIO
     )
+
+
+def finish_tool_turn(scenario: Scenario, history: Any) -> Scenario:
+    """Answer with text once the agent sends a tool result back, so loops end."""
+    if scenario.name in TOOL_SCENARIOS and ends_with_tool_output(history):
+        return replace(scenario, name=TOOL_DONE_SCENARIO)
+    return scenario
 
 
 def error_type_for_status(

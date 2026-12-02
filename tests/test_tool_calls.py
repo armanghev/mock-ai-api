@@ -184,3 +184,99 @@ def test_approval_scenario_requests_escalation(openai_client) -> None:
     assert arguments["cmd"] == "date"
     assert arguments["sandbox_permissions"] == "require_escalated"
     assert arguments["justification"]
+
+
+def test_edit_scenario_picks_each_agents_write_tool() -> None:
+    claude_write = {
+        "name": "Write",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "content": {"type": "string"},
+            },
+            "required": ["file_path", "content"],
+        },
+    }
+    assert pick_tool_call(
+        [claude_write], "mock-edit", "Working directory: /repo\nPlatform: darwin"
+    ) == ("Write", {"file_path": "/repo/mock-ai-api.txt", "content": "mock output\n"})
+
+    name, arguments = pick_tool_call(CODEX_TOOLS, "mock-edit", "<cwd>/repo</cwd>")
+    assert name == "exec_command"
+    assert arguments["cmd"].startswith("apply_patch <<'EOF'\n*** Begin Patch")
+    assert "*** Add File: mock-ai-api.txt" in arguments["cmd"]
+
+
+def test_shell_argv_becomes_a_string_when_the_schema_wants_one() -> None:
+    opencode_shell = {
+        "type": "function",
+        "function": {
+            "name": "shell",
+            "parameters": {
+                "type": "object",
+                "properties": {"command": {"type": "string"}},
+                "required": ["command"],
+            },
+        },
+    }
+    assert pick_tool_call([opencode_shell]) == ("shell", {"command": "bash -lc date"})
+
+
+def test_chat_completion_answers_in_text_after_tool_message(openai_client) -> None:
+    body = openai_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "gpt-4.1:mock-tool-call",
+            "messages": [
+                {"role": "user", "content": "run"},
+                {"role": "assistant", "tool_calls": []},
+                {"role": "tool", "tool_call_id": "call_1", "content": "ok"},
+            ],
+        },
+    ).json()
+    assert body["choices"][0]["message"]["content"] == (
+        "Done. The mock tool call finished."
+    )
+    assert body["choices"][0]["finish_reason"] == "stop"
+
+
+def test_chat_completion_streams_tool_call_for_mock_tool_call(openai_client) -> None:
+    with openai_client.stream(
+        "POST",
+        "/v1/chat/completions",
+        json={
+            "model": "gpt-4.1:mock-tool-call",
+            "stream": True,
+            "messages": [{"role": "user", "content": "run"}],
+        },
+    ) as response:
+        payloads = _sse_payloads(response)
+    assert payloads[-1]["choices"][0]["finish_reason"] == "tool_calls"
+
+
+def test_messages_answer_in_text_after_tool_result(anthropic_client) -> None:
+    body = anthropic_client.post(
+        "/v1/messages",
+        json={
+            "model": "claude-sonnet-4-20250514:mock-tool-use",
+            "max_tokens": 64,
+            "messages": [
+                {"role": "user", "content": "run"},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}
+                    ],
+                },
+            ],
+        },
+    ).json()
+    assert body["stop_reason"] == "end_turn"
+    assert body["content"][0]["text"] == "Done. The mock tool call finished."
