@@ -10,16 +10,20 @@ from app.common import (
     estimate_tokens,
     extract_prompt_text,
     generate_id,
+    pick_tool_call,
     stream_with_delay,
 )
 from app.scenarios import Scenario
 
 
-def build_message(scenario: Scenario, messages: list[dict[str, Any]]) -> dict[str, Any]:
+def build_message(
+    scenario: Scenario, messages: list[dict[str, Any]], tools: Any = None
+) -> dict[str, Any]:
     prompt_text = extract_prompt_text(messages)
     input_tokens = estimate_tokens(prompt_text)
 
     if scenario.name in {"mock-tool-use", "mock-tool-stream"}:
+        name, tool_input = pick_tool_call(tools)
         return {
             "id": generate_id("msg_"),
             "type": "message",
@@ -29,8 +33,8 @@ def build_message(scenario: Scenario, messages: list[dict[str, Any]]) -> dict[st
                 {
                     "type": "tool_use",
                     "id": generate_id("toolu_"),
-                    "name": "Write",
-                    "input": {"path": "tmp/mock-file.txt", "contents": "mock output"},
+                    "name": name,
+                    "input": tool_input,
                 }
             ],
             "stop_reason": "tool_use",
@@ -60,7 +64,7 @@ def count_tokens(messages: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 async def stream_message(
-    scenario: Scenario, messages: list[dict[str, Any]]
+    scenario: Scenario, messages: list[dict[str, Any]], tools: Any = None
 ) -> AsyncIterator[str]:
     prompt_text = extract_prompt_text(messages)
     input_tokens = estimate_tokens(prompt_text)
@@ -77,7 +81,7 @@ async def stream_message(
 
     if scenario.name in {"mock-tool-stream", "mock-tool-use"}:
         async for event in stream_with_delay(
-            _tool_stream_events(scenario, input_tokens),
+            _tool_stream_events(scenario, input_tokens, tools),
             scenario_name=scenario.name,
         ):
             yield event
@@ -176,10 +180,10 @@ def _text_stream_events(
     return events
 
 
-def _tool_stream_events(scenario: Scenario, input_tokens: int) -> list[str]:
+def _tool_stream_events(scenario: Scenario, input_tokens: int, tools: Any) -> list[str]:
     message_id = generate_id("msg_")
     tool_id = generate_id("toolu_")
-    tool_input = {"path": "tmp/mock-file.txt", "contents": "mock output"}
+    name, tool_input = pick_tool_call(tools)
     serialized = json.dumps(tool_input)
     events: list[str] = []
     events.append(anthropic_sse("ping", {"type": "ping"}))
@@ -210,7 +214,7 @@ def _tool_stream_events(scenario: Scenario, input_tokens: int) -> list[str]:
                 "content_block": {
                     "type": "tool_use",
                     "id": tool_id,
-                    "name": "Write",
+                    "name": name,
                     "input": {},
                 },
             },

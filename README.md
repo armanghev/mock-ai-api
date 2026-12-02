@@ -95,6 +95,27 @@ curl http://127.0.0.1:8011/v1/chat/completions \
   }'
 ```
 
+Tool scenarios pick a tool from the request's `tools` and fill in arguments that
+match its JSON schema. Shell tools (`exec_command`, `shell`, `shell_command`, `Bash`) get
+a `date` command, which coding agents such as Codex treat as needing approval.
+Without tools, the mock calls a `Write` tool.
+
+On `/v1/responses`, `mock-tool-call` returns a `function_call` item. When the last
+input item is a tool result (`function_call_output`), it replies with text instead,
+so an agent loop ends after one tool call. `mock-tool-approval` does the same but
+sets `sandbox_permissions: "require_escalated"` on Codex's `exec_command`, so Codex
+asks the user to approve the command (with `-c approval_policy=on-request`). To
+drive Codex with it:
+
+```bash
+codex exec \
+  -c model_provider=mock \
+  -c model_providers.mock.name=mock \
+  -c model_providers.mock.base_url=http://127.0.0.1:8011/v1 \
+  -c model_providers.mock.wire_api=responses \
+  -m gpt-5:mock-tool-call "run a command"
+```
+
 Create an Anthropic-compatible message:
 
 ```bash
@@ -120,6 +141,8 @@ examples, and advertised scenario models.
 | `mock-text` | openai | `/v1/chat/completions` | text | — | `gpt-4.1:mock-text` | Returns a fixed greeting. |
 | `mock-tool-call` | openai | `/v1/chat/completions` | tool call | — | `gpt-4.1:mock-tool-call` | Returns one function tool call. |
 | `mock-tool-stream` | openai | `/v1/chat/completions` | stream | — | `gpt-4.1:mock-tool-stream` | Streams function tool-call deltas. |
+| `mock-tool-call` | openai | `/v1/responses` | tool call | — | `gpt-5:mock-tool-call` | Streams a `function_call` for a declared tool, then text after its output. |
+| `mock-tool-approval` | openai | `/v1/responses` | tool call | — | `gpt-5:mock-tool-approval` | Like `mock-tool-call`, but asks Codex to run the command unsandboxed. |
 | `mock-bad-tool-json` | openai | `/v1/chat/completions` | tool call | — | `gpt-4.1:mock-bad-tool-json` | Returns intentionally malformed tool arguments. |
 | `mock-delay` | openai | `/v1/chat/completions` | delay | — | `gpt-4.1:mock-delay` | Adds deterministic streaming delay. |
 | `mock-400` | openai | `/v1/chat/completions` | error | 400 | `gpt-4.1:mock-400` | Returns an invalid-request error. |

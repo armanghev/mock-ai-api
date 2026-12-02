@@ -128,6 +128,7 @@ def build_response_record(
     input_value: Any,
     output_text: str,
     scenario: Scenario,
+    tool_item: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from app.common import estimate_tokens, extract_input_text
 
@@ -142,7 +143,8 @@ def build_response_record(
         "status": "completed",
         "model": scenario.base_model,
         "output": [
-            {
+            tool_item
+            or {
                 "id": generate_id("msg_"),
                 "type": "message",
                 "role": "assistant",

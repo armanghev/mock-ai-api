@@ -51,7 +51,14 @@ def test_openai_sdk_tool_call(openai_base_url: str) -> None:
                 "function": {
                     "name": "Write",
                     "description": "Write a file",
-                    "parameters": {"type": "object", "properties": {}},
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "contents": {"type": "string"},
+                        },
+                        "required": ["path", "contents"],
+                    },
                 },
             }
         ],
@@ -143,7 +150,14 @@ def test_anthropic_sdk_tool_use(anthropic_base_url: str) -> None:
             {
                 "name": "Write",
                 "description": "Write a file",
-                "input_schema": {"type": "object", "properties": {}},
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "contents": {"type": "string"},
+                    },
+                    "required": ["path", "contents"],
+                },
             }
         ],
     )

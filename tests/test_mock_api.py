@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import time
 
+import pytest
+
 
 def test_openai_health(openai_client) -> None:
     response = openai_client.get("/health")
@@ -50,7 +52,8 @@ def test_openai_chat_completion_returns_tool_call_with_bad_json_when_requested(
     assert response.status_code == 200
     tool_call = response.json()["choices"][0]["message"]["tool_calls"][0]
     assert tool_call["function"]["name"] == "Write"
-    assert tool_call["function"]["arguments"].endswith('"unterminated"')
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(tool_call["function"]["arguments"])
     assert response.json()["choices"][0]["finish_reason"] == "tool_calls"
 
 

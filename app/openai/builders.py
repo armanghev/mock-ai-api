@@ -11,13 +11,14 @@ from app.common import (
     generate_id,
     openai_sse,
     stream_with_delay,
+    pick_tool_call,
     unix_timestamp,
 )
 from app.scenarios import Scenario
 
 
 def build_chat_completion(
-    scenario: Scenario, messages: list[dict[str, Any]]
+    scenario: Scenario, messages: list[dict[str, Any]], tools: Any = None
 ) -> dict[str, Any]:
     prompt_text = extract_prompt_text(messages)
     prompt_tokens = estimate_tokens(prompt_text)
@@ -25,9 +26,7 @@ def build_chat_completion(
     created = unix_timestamp()
 
     if scenario.name in {"mock-tool-call", "mock-bad-tool-json", "mock-tool-stream"}:
-        arguments = json.dumps({"path": "tmp/mock-file.txt", "contents": "mock output"})
-        if scenario.name == "mock-bad-tool-json":
-            arguments = '{"path":"tmp/mock-file.txt","contents":"unterminated"'
+        name, arguments = tool_arguments(scenario, tools)
         return {
             "id": completion_id,
             "object": "chat.completion",
@@ -43,7 +42,7 @@ def build_chat_completion(
                             {
                                 "id": generate_id("call_"),
                                 "type": "function",
-                                "function": {"name": "Write", "arguments": arguments},
+                                "function": {"name": name, "arguments": arguments},
                             }
                         ],
                     },
@@ -175,6 +174,7 @@ def build_image_generation(model: str, prompt: str) -> dict[str, Any]:
 async def stream_chat_completion(
     scenario: Scenario,
     messages: list[dict[str, Any]],
+    tools: Any = None,
 ) -> AsyncIterator[str]:
     prompt_text = extract_prompt_text(messages)
     prompt_tokens = estimate_tokens(prompt_text)
@@ -189,6 +189,7 @@ async def stream_chat_completion(
                 created=created,
                 model=scenario.base_model,
                 prompt_tokens=prompt_tokens,
+                tools=tools,
             )
         )
     else:
@@ -438,6 +439,101 @@ async def stream_response(
         yield event
 
 
+def function_call_item(name: str, arguments: str) -> dict[str, Any]:
+    return {
+        "id": generate_id("fc_"),
+        "type": "function_call",
+        "status": "completed",
+        "call_id": generate_id("call_"),
+        "name": name,
+        "arguments": arguments,
+    }
+
+
+async def stream_response_tool_call(
+    scenario: Scenario, input_value: Any, item: dict[str, Any]
+) -> AsyncIterator[str]:
+    from app.common import extract_input_text
+
+    input_tokens = estimate_tokens(extract_input_text(input_value))
+    response = {
+        "id": generate_id("resp_"),
+        "object": "response",
+        "created_at": unix_timestamp(),
+        "status": "in_progress",
+        "model": scenario.base_model,
+        "output": [],
+    }
+    base = {"output_index": 0, "item_id": item["id"]}
+    events = [
+        openai_sse({"type": "response.created", "response": response}),
+        openai_sse(
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {**item, "status": "in_progress", "arguments": ""},
+            }
+        ),
+    ]
+    for fragment in chunk_json(item["arguments"]):
+        events.append(
+            openai_sse(
+                {
+                    "type": "response.function_call_arguments.delta",
+                    **base,
+                    "delta": fragment,
+                }
+            )
+        )
+    events.append(
+        openai_sse(
+            {
+                "type": "response.function_call_arguments.done",
+                **base,
+                "arguments": item["arguments"],
+            }
+        )
+    )
+    events.append(
+        openai_sse(
+            {"type": "response.output_item.done", "output_index": 0, "item": item}
+        )
+    )
+    events.append(
+        openai_sse(
+            {
+                "type": "response.completed",
+                "response": {
+                    **response,
+                    "status": "completed",
+                    "output": [item],
+                    "usage": {
+                        "input_tokens": input_tokens,
+                        "output_tokens": 18,
+                        "total_tokens": input_tokens + 18,
+                    },
+                },
+            }
+        )
+    )
+    async for event in stream_with_delay(events, scenario_name=scenario.name):
+        yield event
+
+
+def chunk_json(serialized: str) -> list[str]:
+    return [serialized[index : index + 8] for index in range(0, len(serialized), 8)]
+
+
+def tool_arguments(scenario: Scenario, tools: Any) -> tuple[str, str]:
+    name, arguments = pick_tool_call(
+        tools, escalate=scenario.name == "mock-tool-approval"
+    )
+    serialized = json.dumps(arguments)
+    if scenario.name == "mock-bad-tool-json":
+        serialized = serialized[:-1]  # drop the closing brace
+    return name, serialized
+
+
 def assistant_text(
     scenario: Scenario, prompt_text: str, *, prefix: str = "Mock response for: "
 ) -> str:
@@ -452,7 +548,9 @@ def _tool_stream_events(
     created: int,
     model: str,
     prompt_tokens: int,
+    tools: Any,
 ) -> list[str]:
+    name, arguments = pick_tool_call(tools)
     call_id = generate_id("call_")
     events: list[str] = []
     events.append(
@@ -484,7 +582,7 @@ def _tool_stream_events(
                                     "index": 0,
                                     "id": call_id,
                                     "type": "function",
-                                    "function": {"name": "Write", "arguments": ""},
+                                    "function": {"name": name, "arguments": ""},
                                 }
                             ]
                         },
@@ -494,12 +592,7 @@ def _tool_stream_events(
             }
         )
     )
-    for fragment in [
-        '{"path":',
-        ' "tmp/mock-file.txt",',
-        ' "contents":',
-        ' "mock output"}',
-    ]:
+    for fragment in chunk_json(json.dumps(arguments)):
         events.append(
             openai_sse(
                 {

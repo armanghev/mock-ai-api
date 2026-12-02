@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from app.common import extract_input_text
+from app.common import ends_with_tool_output, extract_input_text
 from app.errors import (
     InvalidRequestBody,
     openai_http_error,
@@ -21,6 +21,13 @@ from app.scenarios import parse_scenario
 from app.schemas import OpenAIChatCompletionRequest, OpenAILegacyCompletionRequest
 
 DEFAULT_PORT = 8011
+RESPONSE_TOOL_SCENARIOS = {
+    "mock-tool-call",
+    "mock-tool-approval",
+    "mock-tool-stream",
+    "mock-bad-tool-json",
+}
+TOOL_RESULT_REPLY = "Done. The mock tool call finished."
 
 
 async def health(_: Request) -> Response:
@@ -57,11 +64,13 @@ async def create_chat_completion(request: Request) -> Response:
 
     if payload.stream:
         return StreamingResponse(
-            builders.stream_chat_completion(scenario, payload.messages),
+            builders.stream_chat_completion(scenario, payload.messages, payload.tools),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    return JSONResponse(builders.build_chat_completion(scenario, payload.messages))
+    return JSONResponse(
+        builders.build_chat_completion(scenario, payload.messages, payload.tools)
+    )
 
 
 async def create_legacy_completion(request: Request) -> Response:
@@ -145,12 +154,23 @@ async def create_response(request: Request) -> Response:
         )
 
     input_value = payload.get("input", "")
-    prompt_text = extract_input_text(input_value)
-    output_text = builders.assistant_text(scenario, prompt_text)
+    tool_item = None
+    if scenario.name in RESPONSE_TOOL_SCENARIOS:
+        if ends_with_tool_output(input_value):
+            output_text = TOOL_RESULT_REPLY
+        else:
+            tool_item = builders.function_call_item(
+                *builders.tool_arguments(scenario, payload.get("tools"))
+            )
+            output_text = ""
+    else:
+        output_text = builders.assistant_text(scenario, extract_input_text(input_value))
 
     if payload.get("stream"):
         return StreamingResponse(
-            builders.stream_response(scenario, input_value, output_text),
+            builders.stream_response_tool_call(scenario, input_value, tool_item)
+            if tool_item
+            else builders.stream_response(scenario, input_value, output_text),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -160,6 +180,7 @@ async def create_response(request: Request) -> Response:
         input_value=input_value,
         output_text=output_text,
         scenario=scenario,
+        tool_item=tool_item,
     )
     public_record = {
         key: value for key, value in record.items() if not key.startswith("_")

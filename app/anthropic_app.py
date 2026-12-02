@@ -57,11 +57,13 @@ async def create_message(request: Request) -> Response:
 
     if payload.stream:
         return StreamingResponse(
-            builders.stream_message(scenario, payload.messages),
+            builders.stream_message(scenario, payload.messages, payload.tools),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    return JSONResponse(builders.build_message(scenario, payload.messages))
+    return JSONResponse(
+        builders.build_message(scenario, payload.messages, payload.tools)
+    )
 
 
 async def count_message_tokens(request: Request) -> Response:

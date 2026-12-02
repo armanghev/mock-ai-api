@@ -47,6 +47,22 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "gpt-4.1:mock-tool-stream",
     ),
     ScenarioDefinition(
+        "mock-tool-call",
+        "Streams a function_call for a declared tool, then text after its output.",
+        "openai",
+        "/v1/responses",
+        "tool call",
+        "gpt-5:mock-tool-call",
+    ),
+    ScenarioDefinition(
+        "mock-tool-approval",
+        "Like mock-tool-call, but asks Codex to run the command unsandboxed.",
+        "openai",
+        "/v1/responses",
+        "tool call",
+        "gpt-5:mock-tool-approval",
+    ),
+    ScenarioDefinition(
         "mock-bad-tool-json",
         "Returns a tool call with intentionally malformed JSON arguments.",
         "openai",
