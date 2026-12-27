@@ -26,7 +26,13 @@ def test_project_metadata_defines_installable_cli_and_dependencies() -> None:
     }
     assert "ruff==0.16.0" in dev_dependencies
     assert project["tool"]["setuptools"]["py-modules"] == ["server"]
-    assert project["tool"]["setuptools"]["packages"]["find"]["include"] == ["app*"]
+    assert project["tool"]["setuptools"]["packages"]["find"]["include"] == [
+        "app*",
+        "mock_ai_api*",
+    ]
+    assert project["project"]["entry-points"]["pytest11"] == {
+        "mock_ai_api": "mock_ai_api.pytest_plugin"
+    }
 
 
 def test_requirements_file_matches_project_runtime_dependencies() -> None:
