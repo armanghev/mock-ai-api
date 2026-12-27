@@ -64,6 +64,56 @@ mock-ai-api --openai-port 9001 --anthropic-port 9002
 # or: python3 server.py --openai-port 9001 --anthropic-port 9002
 ```
 
+## Use it in automated tests
+
+The package also starts the mock inside your test process, on free ports, so tests don't
+need a separate server. Installing it registers a pytest fixture, `mock_ai`:
+
+```python
+from anthropic import Anthropic
+from openai import OpenAI
+
+
+def test_my_agent(mock_ai):
+    openai = OpenAI(base_url=mock_ai.openai_base_url, api_key="mock-key")
+    anthropic = Anthropic(base_url=mock_ai.anthropic_base_url, api_key="mock-key")
+    reply = openai.chat.completions.create(
+        model="gpt-6.1-terra:mock-tool-call",
+        messages=[{"role": "user", "content": "run a command"}],
+    )
+    assert reply.choices[0].finish_reason == "tool_calls"
+```
+
+The fixture is session-scoped. Outside pytest, or for a server of your own per test, use
+the context manager:
+
+```python
+from mock_ai_api import MockAIServer
+
+with MockAIServer() as mock:  # openai_port= and anthropic_port= pin the ports
+    print(mock.openai_base_url, mock.anthropic_base_url)
+```
+
+`openai_base_url` ends in `/v1` and `anthropic_base_url` doesn't, matching what each SDK's
+`base_url` expects. Stored responses, batches and files are shared by every server in the
+process.
+
+### JavaScript and TypeScript
+
+The same mock is on npm as [`mock-ai-api`](js/README.md), a Node port with no runtime
+dependencies, for Vitest, Jest or `node:test`:
+
+```ts
+import { startMockServer } from "mock-ai-api";
+
+const mock = await startMockServer();
+const openai = new OpenAI({ baseURL: mock.openaiBaseURL, apiKey: "mock-key" });
+// ...
+await mock.close();
+```
+
+It also installs the same `mock-ai-api` command (`npx mock-ai-api`). See [js/README.md](js/README.md).
+
 ## Examples
 
 Check both health endpoints:
@@ -236,7 +286,7 @@ the provider's rate-limit headers, so SDK retry handling can be tested.
 ### Extending scenarios
 
 1. Add the scenario metadata to `SCENARIOS` in `app/scenarios.py`, including its provider, endpoint, response mode, optional error status, and example model.
-2. Implement the provider-specific behavior in the relevant builder or streaming path.
+2. Implement the provider-specific behavior in the relevant builder or streaming path. Make the same change in the TypeScript port under `js/src/` (`scenarios.ts`, `openai.ts` or `anthropic.ts`).
 3. The provider model catalog is generated from the registry; do not add a duplicate catalog entry by hand.
 4. Add direct API tests, SDK coverage where the endpoint is SDK-supported, and update this table to describe the behavior.
 
@@ -246,6 +296,12 @@ Run the test suite with:
 
 ```bash
 python3 -m pytest -q
+```
+
+For the TypeScript port:
+
+```bash
+cd js && npm ci && npm test
 ```
 
 The test clients instantiate each application directly, so the servers do not need to be running when tests execute.
@@ -264,8 +320,10 @@ app/
   anthropic/          Anthropic response builders and catalog
   scenarios.py        Scenario registry and model-suffix parsing
   schemas.py          Request models
+mock_ai_api/          In-process test server and pytest fixture
 server.py             Starts both mock servers
 tests/                API behavior tests
+js/                   TypeScript port, published to npm
 ```
 
 ## Limitations

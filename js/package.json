@@ -1,0 +1,55 @@
+{
+  "name": "mock-ai-api",
+  "version": "0.2.0",
+  "description": "A local mock API for testing OpenAI- and Anthropic-compatible clients.",
+  "license": "MIT",
+  "author": "Arman Ghevondyan",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/armanghev/mock-ai-api.git",
+    "directory": "js"
+  },
+  "homepage": "https://github.com/armanghev/mock-ai-api/tree/main/js#readme",
+  "bugs": "https://github.com/armanghev/mock-ai-api/issues",
+  "keywords": [
+    "openai",
+    "anthropic",
+    "claude",
+    "mock",
+    "testing",
+    "llm"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "mock-ai-api": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@types/node": "^22.20.8",
+    "openai": "^7.82.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
