@@ -16,7 +16,8 @@ from app.errors import (
     anthropic_validation_error,
     require_json_object,
 )
-from app.scenarios import parse_scenario
+from app.common import pick_tool_call
+from app.scenarios import finish_tool_turn, parse_scenario
 from app.schemas import AnthropicMessageRequest
 
 DEFAULT_PORT = 8012
@@ -48,7 +49,12 @@ async def retrieve_model(request: Request) -> Response:
 
 async def create_message(request: Request) -> Response:
     payload = AnthropicMessageRequest.model_validate(await request.json())
-    scenario = parse_scenario(payload.model)
+    scenario = finish_tool_turn(parse_scenario(payload.model), payload.messages)
+    tool_call = pick_tool_call(
+        payload.tools,
+        scenario.name,
+        (await request.body()).decode("utf-8", errors="replace"),
+    )
     error_response = catalog.maybe_raise_error(scenario)
     if error_response is not None:
         return JSONResponse(
@@ -57,11 +63,11 @@ async def create_message(request: Request) -> Response:
 
     if payload.stream:
         return StreamingResponse(
-            builders.stream_message(scenario, payload.messages),
+            builders.stream_message(scenario, payload.messages, tool_call),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    return JSONResponse(builders.build_message(scenario, payload.messages))
+    return JSONResponse(builders.build_message(scenario, payload.messages, tool_call))
 
 
 async def count_message_tokens(request: Request) -> Response:
