@@ -12,7 +12,7 @@ def test_openai_sdk_chat_completion(openai_base_url: str) -> None:
     client = OpenAI(api_key="mock-key", base_url=openai_base_url)
 
     completion = client.chat.completions.create(
-        model="gpt-4.1:mock-text",
+        model="gpt-6.1-terra:mock-text",
         messages=[{"role": "user", "content": "Hello mock"}],
     )
 
@@ -23,7 +23,7 @@ def test_openai_sdk_streams_complete_chat_sequence(openai_base_url: str) -> None
     client = OpenAI(api_key="mock-key", base_url=openai_base_url)
 
     stream = client.chat.completions.create(
-        model="gpt-4.1:mock-text",
+        model="gpt-6.1-terra:mock-text",
         messages=[{"role": "user", "content": "Stream please"}],
         stream=True,
     )
@@ -43,7 +43,7 @@ def test_openai_sdk_tool_call(openai_base_url: str) -> None:
     client = OpenAI(api_key="mock-key", base_url=openai_base_url)
 
     completion = client.chat.completions.create(
-        model="gpt-4.1:mock-tool-call",
+        model="gpt-6.1-terra:mock-tool-call",
         messages=[{"role": "user", "content": "Write a file"}],
         tools=[
             {
@@ -80,7 +80,7 @@ def test_openai_sdk_surfaces_rate_limit(openai_base_url: str) -> None:
 
     with pytest.raises(OpenAIRateLimitError):
         client.chat.completions.create(
-            model="gpt-4.1:mock-429",
+            model="gpt-6.1-terra:mock-429",
             messages=[{"role": "user", "content": "Fail"}],
         )
 
@@ -88,7 +88,7 @@ def test_openai_sdk_surfaces_rate_limit(openai_base_url: str) -> None:
 def test_openai_sdk_responses_create_and_retrieve(openai_base_url: str) -> None:
     client = OpenAI(api_key="mock-key", base_url=openai_base_url)
 
-    created = client.responses.create(model="gpt-4.1:mock-text", input="Hello")
+    created = client.responses.create(model="gpt-6.1-terra:mock-text", input="Hello")
     retrieved = client.responses.retrieve(created.id)
 
     assert retrieved.id == created.id
@@ -110,7 +110,7 @@ def test_anthropic_sdk_message(anthropic_base_url: str) -> None:
     client = Anthropic(api_key="mock-key", base_url=anthropic_base_url)
 
     message = client.messages.create(
-        model="claude-sonnet-4-20250514:mock-text",
+        model="claude-sonnet-5-6:mock-text",
         max_tokens=128,
         messages=[{"role": "user", "content": "Hello mock"}],
     )
@@ -122,7 +122,7 @@ def test_anthropic_sdk_streams_events_in_order(anthropic_base_url: str) -> None:
     client = Anthropic(api_key="mock-key", base_url=anthropic_base_url)
 
     with client.messages.stream(
-        model="claude-sonnet-4-20250514:mock-anthropic-stream",
+        model="claude-sonnet-5-6:mock-anthropic-stream",
         max_tokens=128,
         messages=[{"role": "user", "content": "Stream please"}],
     ) as stream:
@@ -143,7 +143,7 @@ def test_anthropic_sdk_tool_use(anthropic_base_url: str) -> None:
     client = Anthropic(api_key="mock-key", base_url=anthropic_base_url)
 
     message = client.messages.create(
-        model="claude-sonnet-4-20250514:mock-tool-use",
+        model="claude-sonnet-5-6:mock-tool-use",
         max_tokens=128,
         messages=[{"role": "user", "content": "Write a file"}],
         tools=[
@@ -171,7 +171,7 @@ def test_anthropic_sdk_surfaces_rate_limit(anthropic_base_url: str) -> None:
 
     with pytest.raises(AnthropicRateLimitError):
         client.messages.create(
-            model="claude-sonnet-4-20250514:mock-429",
+            model="claude-sonnet-5-6:mock-429",
             max_tokens=128,
             messages=[{"role": "user", "content": "Fail"}],
         )
@@ -181,7 +181,7 @@ def test_anthropic_sdk_counts_tokens(anthropic_base_url: str) -> None:
     client = Anthropic(api_key="mock-key", base_url=anthropic_base_url)
 
     count = client.messages.count_tokens(
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-5-6",
         messages=[{"role": "user", "content": "Count these words"}],
     )
 

@@ -22,7 +22,7 @@ def test_openai_chat_completion_returns_text_response(openai_client) -> None:
     response = openai_client.post(
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-text",
+            "model": "gpt-6.1-terra:mock-text",
             "messages": [{"role": "user", "content": "Hello mock"}],
         },
     )
@@ -30,7 +30,7 @@ def test_openai_chat_completion_returns_text_response(openai_client) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["object"] == "chat.completion"
-    assert body["model"] == "gpt-4.1"
+    assert body["model"] == "gpt-6.1-terra"
     assert body["choices"][0]["message"]["role"] == "assistant"
     assert body["choices"][0]["message"]["content"] == "Hello. It's nice to meet you."
     assert body["choices"][0]["finish_reason"] == "stop"
@@ -44,7 +44,7 @@ def test_openai_chat_completion_returns_tool_call_with_bad_json_when_requested(
     response = openai_client.post(
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-bad-tool-json",
+            "model": "gpt-6.1-terra:mock-bad-tool-json",
             "messages": [{"role": "user", "content": "Call the Write tool"}],
         },
     )
@@ -65,7 +65,7 @@ def test_openai_chat_completion_streams_text_and_finishes_with_usage_chunk(
         "POST",
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-text",
+            "model": "gpt-6.1-terra:mock-text",
             "stream": True,
             "messages": [{"role": "user", "content": "Stream please"}],
         },
@@ -95,7 +95,7 @@ def test_openai_chat_completion_streams_tool_call_deltas(openai_client) -> None:
         "POST",
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-tool-stream",
+            "model": "gpt-6.1-terra:mock-tool-stream",
             "stream": True,
             "messages": [{"role": "user", "content": "Use a tool"}],
         },
@@ -123,7 +123,7 @@ def test_openai_chat_completion_can_return_rate_limit_error(openai_client) -> No
     response = openai_client.post(
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-429",
+            "model": "gpt-6.1-terra:mock-429",
             "messages": [{"role": "user", "content": "fail"}],
         },
     )
@@ -175,7 +175,7 @@ def test_anthropic_message_returns_tool_use_response(anthropic_client) -> None:
     response = anthropic_client.post(
         "/v1/messages",
         json={
-            "model": "claude-sonnet-4-20250514:mock-tool-use",
+            "model": "claude-sonnet-5-6:mock-tool-use",
             "max_tokens": 128,
             "messages": [{"role": "user", "content": "Write a file"}],
         },
@@ -184,7 +184,7 @@ def test_anthropic_message_returns_tool_use_response(anthropic_client) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["type"] == "message"
-    assert body["model"] == "claude-sonnet-4-20250514"
+    assert body["model"] == "claude-sonnet-5-6"
     assert body["content"][0]["type"] == "tool_use"
     assert body["stop_reason"] == "tool_use"
     assert body["usage"]["input_tokens"] > 0
@@ -196,7 +196,7 @@ def test_anthropic_message_streams_events_in_expected_order(anthropic_client) ->
         "POST",
         "/v1/messages",
         json={
-            "model": "claude-sonnet-4-20250514:mock-anthropic-stream",
+            "model": "claude-sonnet-5-6:mock-anthropic-stream",
             "stream": True,
             "max_tokens": 128,
             "messages": [{"role": "user", "content": "Stream please"}],
@@ -220,7 +220,7 @@ def test_anthropic_tool_stream_emits_input_json_deltas(anthropic_client) -> None
         "POST",
         "/v1/messages",
         json={
-            "model": "claude-sonnet-4-20250514:mock-tool-stream",
+            "model": "claude-sonnet-5-6:mock-tool-stream",
             "stream": True,
             "max_tokens": 128,
             "messages": [{"role": "user", "content": "Use a tool"}],
@@ -244,7 +244,7 @@ def test_anthropic_stream_can_emit_error_event(anthropic_client) -> None:
         "POST",
         "/v1/messages",
         json={
-            "model": "claude-sonnet-4-20250514:mock-stream-error",
+            "model": "claude-sonnet-5-6:mock-stream-error",
             "stream": True,
             "max_tokens": 128,
             "messages": [{"role": "user", "content": "Break"}],
@@ -310,7 +310,7 @@ def test_anthropic_count_tokens_returns_input_tokens(anthropic_client) -> None:
     response = anthropic_client.post(
         "/v1/messages/count_tokens",
         json={
-            "model": "claude-sonnet-4-20250514",
+            "model": "claude-sonnet-5-6",
             "messages": [{"role": "user", "content": "hello tokens"}],
         },
     )
@@ -331,7 +331,7 @@ def test_anthropic_models_and_batch_flow(anthropic_client) -> None:
                 {
                     "custom_id": "job-1",
                     "params": {
-                        "model": "claude-sonnet-4-20250514",
+                        "model": "claude-sonnet-5-6",
                         "max_tokens": 128,
                         "messages": [
                             {"role": "user", "content": "Summarize this in five words."}

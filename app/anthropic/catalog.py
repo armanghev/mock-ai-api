@@ -10,28 +10,34 @@ from app.scenarios import (
     scenarios_for_provider,
 )
 
-ANTHROPIC_MODELS: list[dict[str, Any]] = [
-    {
-        "id": "claude-opus-4-6",
-        "display_name": "Claude Opus 4.6",
-        "created_at": "2025-01-01T00:00:00Z",
-        "type": "model",
-    },
-    {
-        "id": "claude-sonnet-4-20250514",
-        "display_name": "Claude Sonnet 4",
-        "created_at": "2025-05-14T00:00:00Z",
-        "type": "model",
-    },
-]
+_CURRENT = (
+    ("claude-fable-5-2", "Claude Fable 5.2", "fable", "2026-11-18T00:00:00Z"),
+    ("claude-opus-5-6", "Claude Opus 5.6", "opus", "2026-10-21T00:00:00Z"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6", "sonnet", "2026-10-21T00:00:00Z"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5", "haiku", "2026-09-09T00:00:00Z"),
+)
 
-ANTHROPIC_MODELS.extend(
-    {
-        "id": scenario.example_model,
-        "display_name": f"Claude Sonnet 4 ({scenario.name})",
-        "created_at": "2025-05-14T00:00:00Z",
+
+def _model(model_id: str, display_name: str, line: str, created_at: str) -> dict:
+    return {
+        "id": model_id,
+        "display_name": display_name,
+        "created_at": created_at,
         "type": "model",
+        "line": line,
+        "max_input_tokens": 1_000_000,
+        "max_tokens": 128_000,
     }
+
+
+ANTHROPIC_MODELS: list[dict[str, Any]] = [_model(*model) for model in _CURRENT]
+ANTHROPIC_MODELS.extend(
+    _model(
+        scenario.example_model,
+        f"Claude Sonnet 5.6 ({scenario.name})",
+        "sonnet",
+        "2026-10-21T00:00:00Z",
+    )
     for scenario in scenarios_for_provider("anthropic")
 )
 
@@ -57,14 +63,19 @@ def maybe_raise_error(scenario: Scenario) -> dict[str, Any] | None:
     definition = find_scenario(scenario.name, "anthropic")
     if definition is None or definition.status_code is None:
         return None
+    from app.errors import error_headers, new_request_id
+
+    request_id = new_request_id()
     return {
         "status_code": definition.status_code,
+        "headers": error_headers("anthropic", definition.status_code, request_id),
         "body": {
             "type": "error",
             "error": {
                 "type": error_type_for_status(definition.status_code),
                 "message": f"Mock scenario {scenario.name} triggered",
             },
+            "request_id": request_id,
         },
     }
 
@@ -119,7 +130,7 @@ class BatchStore:
         for request_item in batch.get("_requests", []):
             custom_id = request_item.get("custom_id", "job-1")
             params = request_item.get("params", {})
-            model = params.get("model", "claude-sonnet-4-20250514")
+            model = params.get("model", "claude-sonnet-5-6")
             messages = params.get("messages", [])
             from app.common import estimate_tokens, extract_prompt_text
 

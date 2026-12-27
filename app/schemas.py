@@ -16,6 +16,7 @@ class OpenAIChatCompletionRequest(BaseModel):
     top_p: float | None = None
     n: int | None = None
     stop: str | list[str] | None = None
+    reasoning_effort: str | None = None
 
 
 class OpenAILegacyCompletionRequest(BaseModel):
@@ -39,3 +40,4 @@ class AnthropicMessageRequest(BaseModel):
     top_k: int | None = None
     stop_sequences: list[str] | None = None
     metadata: dict[str, Any] | None = None
+    thinking: dict[str, Any] | None = None

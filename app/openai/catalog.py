@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.common import generate_id, unix_timestamp
 from app.scenarios import (
     Scenario,
     error_type_for_status,
@@ -11,50 +10,24 @@ from app.scenarios import (
 )
 
 OPENAI_MODELS: list[dict[str, Any]] = [
-    {"id": "gpt-4.1", "object": "model", "created": 1686935002, "owned_by": "openai"},
-    {
-        "id": "gpt-4o-mini",
-        "object": "model",
-        "created": 1686935002,
-        "owned_by": "openai",
-    },
-    {
-        "id": "gpt-3.5-turbo-instruct",
-        "object": "model",
-        "created": 1686935002,
-        "owned_by": "openai",
-    },
-    {
-        "id": "text-embedding-3-small",
-        "object": "model",
-        "created": 1686935002,
-        "owned_by": "openai",
-    },
-    {
-        "id": "omni-moderation-latest",
-        "object": "model",
-        "created": 1686935002,
-        "owned_by": "openai",
-    },
-    {
-        "id": "gpt-image-1",
-        "object": "model",
-        "created": 1686935002,
-        "owned_by": "openai",
-    },
-    {
-        "id": "gpt-4o-mini-tts",
-        "object": "model",
-        "created": 1686935002,
-        "owned_by": "openai",
-    },
-    {
-        "id": "gpt-4o-transcribe",
-        "object": "model",
-        "created": 1686935002,
-        "owned_by": "openai",
-    },
-    {"id": "whisper-1", "object": "model", "created": 1686935002, "owned_by": "openai"},
+    {"id": model_id, "object": "model", "created": created, "owned_by": "openai"}
+    for model_id, created in (
+        ("gpt-6.3-astra", 1793491200),
+        ("gpt-6.2-sol", 1788220800),
+        ("gpt-6.1-terra", 1782864000),
+        ("gpt-6-luna", 1777593600),
+        ("gpt-4.1", 1686935002),
+        ("gpt-4o-mini", 1686935002),
+        ("gpt-3.5-turbo-instruct", 1686935002),
+        ("text-embedding-3-small", 1686935002),
+        ("omni-moderation-latest", 1686935002),
+        ("gpt-image-2.6-sunburst", 1790899200),
+        ("gpt-image-1", 1686935002),
+        ("gpt-4o-mini-tts", 1686935002),
+        ("gpt-transcribe", 1785542400),
+        ("gpt-4o-transcribe", 1686935002),
+        ("whisper-1", 1686935002),
+    )
 ]
 
 OPENAI_MODELS.extend(
@@ -80,12 +53,16 @@ def get_model(model_id: str) -> dict[str, Any] | None:
 
 
 def make_error(status_code: int, scenario_name: str) -> dict[str, Any]:
+    from app.errors import error_headers, new_request_id
+
     return {
         "status_code": status_code,
+        "headers": error_headers("openai", status_code, new_request_id()),
         "body": {
             "error": {
                 "message": f"Mock scenario {scenario_name} triggered",
                 "type": error_type_for_status(status_code),
+                "param": None,
                 "code": f"mock_{status_code}",
             }
         },
@@ -120,44 +97,6 @@ class ResponseStore:
 
 
 response_store = ResponseStore()
-
-
-def build_response_record(
-    *,
-    model: str,
-    input_value: Any,
-    output_text: str,
-    scenario: Scenario,
-    tool_item: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    from app.common import estimate_tokens, extract_input_text
-
-    prompt_text = extract_input_text(input_value)
-    input_tokens = estimate_tokens(prompt_text)
-    output_tokens = estimate_tokens(output_text)
-    response_id = generate_id("resp_")
-    return {
-        "id": response_id,
-        "object": "response",
-        "created_at": unix_timestamp(),
-        "status": "completed",
-        "model": scenario.base_model,
-        "output": [
-            tool_item
-            or {
-                "id": generate_id("msg_"),
-                "type": "message",
-                "role": "assistant",
-                "content": [{"type": "output_text", "text": output_text}],
-            }
-        ],
-        "usage": {
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-            "total_tokens": input_tokens + output_tokens,
-        },
-        "_input": input_value,
-    }
 
 
 def build_input_items(response: dict[str, Any]) -> dict[str, Any]:

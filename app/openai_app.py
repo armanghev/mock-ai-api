@@ -7,11 +7,13 @@ from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.middleware import Middleware
 from starlette.routing import Route
 
-from app.common import extract_input_text, pick_tool_call
+from app.common import extract_input_text, pick_tool_call, stream_with_delay
 from app.errors import (
     InvalidRequestBody,
+    RequestIdMiddleware,
     openai_http_error,
     openai_validation_error,
     require_json_object,
@@ -59,17 +61,29 @@ async def create_chat_completion(request: Request) -> Response:
     error_response = catalog.maybe_raise_error(scenario)
     if error_response is not None:
         return JSONResponse(
-            status_code=error_response["status_code"], content=error_response["body"]
+            status_code=error_response["status_code"],
+            content=error_response["body"],
+            headers=error_response["headers"],
         )
 
     if payload.stream:
         return StreamingResponse(
-            builders.stream_chat_completion(scenario, payload.messages, tool_call),
+            builders.stream_chat_completion(
+                scenario,
+                payload.messages,
+                tool_call,
+                reasoning=payload.reasoning_effort is not None,
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
     return JSONResponse(
-        builders.build_chat_completion(scenario, payload.messages, tool_call)
+        builders.build_chat_completion(
+            scenario,
+            payload.messages,
+            tool_call,
+            reasoning=payload.reasoning_effort is not None,
+        )
     )
 
 
@@ -79,7 +93,9 @@ async def create_legacy_completion(request: Request) -> Response:
     error_response = catalog.maybe_raise_error(scenario)
     if error_response is not None:
         return JSONResponse(
-            status_code=error_response["status_code"], content=error_response["body"]
+            status_code=error_response["status_code"],
+            content=error_response["body"],
+            headers=error_response["headers"],
         )
 
     prompt = (
@@ -146,11 +162,13 @@ async def create_audio_translation(request: Request) -> Response:
 
 async def create_response(request: Request) -> Response:
     payload = await require_json_object(request)
-    scenario = parse_scenario(str(payload.get("model", "gpt-4.1")))
+    scenario = parse_scenario(str(payload.get("model", "gpt-6.3-astra")))
     error_response = catalog.maybe_raise_error(scenario)
     if error_response is not None:
         return JSONResponse(
-            status_code=error_response["status_code"], content=error_response["body"]
+            status_code=error_response["status_code"],
+            content=error_response["body"],
+            headers=error_response["headers"],
         )
 
     input_value = payload.get("input", "")
@@ -167,26 +185,19 @@ async def create_response(request: Request) -> Response:
     else:
         output_text = builders.assistant_text(scenario, extract_input_text(input_value))
 
+    record = builders.build_response(scenario, payload, output_text, tool_item)
+    catalog.response_store.save(record)
     if payload.get("stream"):
         return StreamingResponse(
-            builders.stream_response_tool_call(scenario, input_value, tool_item)
-            if tool_item
-            else builders.stream_response(scenario, input_value, output_text),
+            stream_with_delay(
+                builders.response_events(record), scenario_name=scenario.name
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-
-    record = catalog.build_response_record(
-        model=str(payload.get("model", "gpt-4.1")),
-        input_value=input_value,
-        output_text=output_text,
-        scenario=scenario,
-        tool_item=tool_item,
-    )
     public_record = {
         key: value for key, value in record.items() if not key.startswith("_")
     }
-    catalog.response_store.save(record)
     return JSONResponse(public_record)
 
 
@@ -244,6 +255,7 @@ async def cancel_response(request: Request) -> Response:
 def create_app() -> Starlette:
     return Starlette(
         debug=True,
+        middleware=[Middleware(RequestIdMiddleware, provider="openai")],
         exception_handlers={
             JSONDecodeError: openai_validation_error,
             InvalidRequestBody: openai_validation_error,

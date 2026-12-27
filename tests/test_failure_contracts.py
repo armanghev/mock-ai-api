@@ -67,7 +67,7 @@ def test_openai_scenario_errors_have_provider_shape(
     response = openai_client.post(
         "/v1/chat/completions",
         json={
-            "model": f"gpt-4.1:{scenario}",
+            "model": f"gpt-6.1-terra:{scenario}",
             "messages": [{"role": "user", "content": "Fail"}],
         },
     )
@@ -84,7 +84,7 @@ def test_openai_scenario_errors_have_provider_shape(
         (
             "/v1/messages",
             {
-                "model": "claude-sonnet-4-20250514",
+                "model": "claude-sonnet-5-6",
                 "max_tokens": 10,
                 "messages": "not a list",
             },
@@ -153,7 +153,7 @@ def test_anthropic_scenario_errors_have_provider_shape(
     response = anthropic_client.post(
         "/v1/messages",
         json={
-            "model": f"claude-sonnet-4-20250514:{scenario}",
+            "model": f"claude-sonnet-5-6:{scenario}",
             "max_tokens": 10,
             "messages": [{"role": "user", "content": "Fail"}],
         },

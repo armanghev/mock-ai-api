@@ -17,11 +17,15 @@ TOOL_SCENARIOS = frozenset(
         "mock-edit",
     }
 )
+# Prepend a thinking block (Anthropic) or reasoning item (OpenAI Responses).
+THINKING_SCENARIOS = frozenset({"mock-thinking", "mock-reasoning"})
 # Internal: a tool scenario whose tool result came back; the model answers in text.
 TOOL_DONE_SCENARIO = "mock-tool-done"
 PROVIDERS = ("openai", "anthropic")
 Provider = Literal["openai", "anthropic"]
-ResponseMode = Literal["text", "tool call", "stream", "delay", "error"]
+ResponseMode = Literal[
+    "text", "tool call", "stream", "delay", "error", "reasoning", "stop reason"
+]
 
 
 @dataclass(frozen=True)
@@ -42,7 +46,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "text",
-        "gpt-4.1:mock-text",
+        "gpt-6.1-terra:mock-text",
     ),
     ScenarioDefinition(
         "mock-tool-call",
@@ -50,7 +54,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "tool call",
-        "gpt-4.1:mock-tool-call",
+        "gpt-6.1-terra:mock-tool-call",
     ),
     ScenarioDefinition(
         "mock-tool-stream",
@@ -58,7 +62,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "stream",
-        "gpt-4.1:mock-tool-stream",
+        "gpt-6.1-terra:mock-tool-stream",
     ),
     ScenarioDefinition(
         "mock-tool-call",
@@ -66,7 +70,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/responses",
         "tool call",
-        "gpt-5:mock-tool-call",
+        "gpt-6.3-astra:mock-tool-call",
     ),
     ScenarioDefinition(
         "mock-tool-approval",
@@ -74,7 +78,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/responses",
         "tool call",
-        "gpt-5:mock-tool-approval",
+        "gpt-6.3-astra:mock-tool-approval",
     ),
     ScenarioDefinition(
         "mock-edit",
@@ -82,7 +86,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "tool call",
-        "gpt-4.1:mock-edit",
+        "gpt-6.1-terra:mock-edit",
     ),
     ScenarioDefinition(
         "mock-edit",
@@ -90,7 +94,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/responses",
         "tool call",
-        "gpt-5:mock-edit",
+        "gpt-6.3-astra:mock-edit",
     ),
     ScenarioDefinition(
         "mock-bad-tool-json",
@@ -98,7 +102,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "tool call",
-        "gpt-4.1:mock-bad-tool-json",
+        "gpt-6.1-terra:mock-bad-tool-json",
     ),
     ScenarioDefinition(
         "mock-delay",
@@ -106,7 +110,47 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "delay",
-        "gpt-4.1:mock-delay",
+        "gpt-6.1-terra:mock-delay",
+    ),
+    ScenarioDefinition(
+        "mock-reasoning",
+        "Returns a reasoning item with a summary before the answer.",
+        "openai",
+        "/v1/responses",
+        "reasoning",
+        "gpt-6.3-astra:mock-reasoning",
+    ),
+    ScenarioDefinition(
+        "mock-max-tokens",
+        "Cuts the answer off with finish_reason length.",
+        "openai",
+        "/v1/chat/completions",
+        "stop reason",
+        "gpt-6.1-terra:mock-max-tokens",
+    ),
+    ScenarioDefinition(
+        "mock-max-tokens",
+        "Returns an incomplete response (reason max_output_tokens).",
+        "openai",
+        "/v1/responses",
+        "stop reason",
+        "gpt-6.3-astra:mock-max-tokens",
+    ),
+    ScenarioDefinition(
+        "mock-refusal",
+        "Returns a refusal instead of content.",
+        "openai",
+        "/v1/chat/completions",
+        "stop reason",
+        "gpt-6.1-terra:mock-refusal",
+    ),
+    ScenarioDefinition(
+        "mock-refusal",
+        "Returns a refusal content part instead of output text.",
+        "openai",
+        "/v1/responses",
+        "stop reason",
+        "gpt-6.3-astra:mock-refusal",
     ),
     ScenarioDefinition(
         "mock-400",
@@ -114,7 +158,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "error",
-        "gpt-4.1:mock-400",
+        "gpt-6.1-terra:mock-400",
         400,
     ),
     ScenarioDefinition(
@@ -123,7 +167,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "error",
-        "gpt-4.1:mock-401",
+        "gpt-6.1-terra:mock-401",
         401,
     ),
     ScenarioDefinition(
@@ -132,7 +176,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "error",
-        "gpt-4.1:mock-429",
+        "gpt-6.1-terra:mock-429",
         429,
     ),
     ScenarioDefinition(
@@ -141,7 +185,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "error",
-        "gpt-4.1:mock-500",
+        "gpt-6.1-terra:mock-500",
         500,
     ),
     ScenarioDefinition(
@@ -150,7 +194,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "openai",
         "/v1/chat/completions",
         "error",
-        "gpt-4.1:mock-503",
+        "gpt-6.1-terra:mock-503",
         503,
     ),
     ScenarioDefinition(
@@ -159,7 +203,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "text",
-        "claude-sonnet-4-20250514:mock-text",
+        "claude-sonnet-5-6:mock-text",
     ),
     ScenarioDefinition(
         "mock-anthropic-stream",
@@ -167,7 +211,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "stream",
-        "claude-sonnet-4-20250514:mock-anthropic-stream",
+        "claude-sonnet-5-6:mock-anthropic-stream",
     ),
     ScenarioDefinition(
         "mock-tool-use",
@@ -175,7 +219,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "tool call",
-        "claude-sonnet-4-20250514:mock-tool-use",
+        "claude-sonnet-5-6:mock-tool-use",
     ),
     ScenarioDefinition(
         "mock-edit",
@@ -183,7 +227,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "tool call",
-        "claude-sonnet-4-20250514:mock-edit",
+        "claude-sonnet-5-6:mock-edit",
     ),
     ScenarioDefinition(
         "mock-tool-stream",
@@ -191,7 +235,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "stream",
-        "claude-sonnet-4-20250514:mock-tool-stream",
+        "claude-sonnet-5-6:mock-tool-stream",
     ),
     ScenarioDefinition(
         "mock-delay",
@@ -199,7 +243,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "delay",
-        "claude-sonnet-4-20250514:mock-delay",
+        "claude-sonnet-5-6:mock-delay",
     ),
     ScenarioDefinition(
         "mock-stream-error",
@@ -207,7 +251,47 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "error",
-        "claude-sonnet-4-20250514:mock-stream-error",
+        "claude-sonnet-5-6:mock-stream-error",
+    ),
+    ScenarioDefinition(
+        "mock-thinking",
+        "Returns a signed thinking block before the answer.",
+        "anthropic",
+        "/v1/messages",
+        "reasoning",
+        "claude-sonnet-5-6:mock-thinking",
+    ),
+    ScenarioDefinition(
+        "mock-max-tokens",
+        "Cuts the answer off with stop_reason max_tokens.",
+        "anthropic",
+        "/v1/messages",
+        "stop reason",
+        "claude-sonnet-5-6:mock-max-tokens",
+    ),
+    ScenarioDefinition(
+        "mock-refusal",
+        "Returns stop_reason refusal with stop_details and no content.",
+        "anthropic",
+        "/v1/messages",
+        "stop reason",
+        "claude-sonnet-5-6:mock-refusal",
+    ),
+    ScenarioDefinition(
+        "mock-context-window",
+        "Ends with stop_reason model_context_window_exceeded.",
+        "anthropic",
+        "/v1/messages",
+        "stop reason",
+        "claude-sonnet-5-6:mock-context-window",
+    ),
+    ScenarioDefinition(
+        "mock-pause-turn",
+        "Ends with stop_reason pause_turn after a server tool call.",
+        "anthropic",
+        "/v1/messages",
+        "stop reason",
+        "claude-sonnet-5-6:mock-pause-turn",
     ),
     ScenarioDefinition(
         "mock-400",
@@ -215,7 +299,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "error",
-        "claude-sonnet-4-20250514:mock-400",
+        "claude-sonnet-5-6:mock-400",
         400,
     ),
     ScenarioDefinition(
@@ -224,7 +308,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "error",
-        "claude-sonnet-4-20250514:mock-401",
+        "claude-sonnet-5-6:mock-401",
         401,
     ),
     ScenarioDefinition(
@@ -233,7 +317,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "error",
-        "claude-sonnet-4-20250514:mock-429",
+        "claude-sonnet-5-6:mock-429",
         429,
     ),
     ScenarioDefinition(
@@ -242,7 +326,7 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "error",
-        "claude-sonnet-4-20250514:mock-500",
+        "claude-sonnet-5-6:mock-500",
         500,
     ),
     ScenarioDefinition(
@@ -251,8 +335,17 @@ SCENARIOS: tuple[ScenarioDefinition, ...] = (
         "anthropic",
         "/v1/messages",
         "error",
-        "claude-sonnet-4-20250514:mock-503",
+        "claude-sonnet-5-6:mock-503",
         503,
+    ),
+    ScenarioDefinition(
+        "mock-529",
+        "Returns an overloaded error.",
+        "anthropic",
+        "/v1/messages",
+        "error",
+        "claude-sonnet-5-6:mock-529",
+        529,
     ),
 )
 
@@ -319,7 +412,11 @@ def finish_tool_turn(scenario: Scenario, history: Any) -> Scenario:
 def error_type_for_status(
     status_code: int,
 ) -> Literal[
-    "invalid_request_error", "authentication_error", "rate_limit_error", "api_error"
+    "invalid_request_error",
+    "authentication_error",
+    "rate_limit_error",
+    "api_error",
+    "overloaded_error",
 ]:
     if status_code == 400:
         return "invalid_request_error"
@@ -327,6 +424,8 @@ def error_type_for_status(
         return "authentication_error"
     if status_code == 429:
         return "rate_limit_error"
+    if status_code == 529:
+        return "overloaded_error"
     return "api_error"
 
 

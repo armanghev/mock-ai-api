@@ -5,7 +5,11 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app.common import (
+    REFUSAL_TEXT,
+    THINKING_SUMMARY,
     chunk_text,
+    mock_signature,
+    truncate_text,
     estimate_tokens,
     extract_prompt_text,
     generate_id,
@@ -15,71 +19,88 @@ from app.common import (
     TOOL_RESULT_REPLY,
     unix_timestamp,
 )
-from app.scenarios import TOOL_DONE_SCENARIO, TOOL_SCENARIOS, Scenario
+from app.scenarios import (
+    THINKING_SCENARIOS,
+    TOOL_DONE_SCENARIO,
+    TOOL_SCENARIOS,
+    Scenario,
+)
+
+
+REASONING_TOKENS = 16
+
+
+def chat_usage(
+    prompt_tokens: int, completion_tokens: int, reasoning: bool = False
+) -> dict[str, Any]:
+    reasoning_tokens = REASONING_TOKENS if reasoning else 0
+    completion_tokens += reasoning_tokens
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": prompt_tokens + completion_tokens,
+        "prompt_tokens_details": {"cached_tokens": 0, "audio_tokens": 0},
+        "completion_tokens_details": {
+            "reasoning_tokens": reasoning_tokens,
+            "audio_tokens": 0,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0,
+        },
+    }
 
 
 def build_chat_completion(
     scenario: Scenario,
     messages: list[dict[str, Any]],
     tool_call: tuple[str, dict[str, Any]] = DEFAULT_TOOL_CALL,
+    *,
+    reasoning: bool = False,
 ) -> dict[str, Any]:
     prompt_text = extract_prompt_text(messages)
     prompt_tokens = estimate_tokens(prompt_text)
-    completion_id = generate_id("chatcmpl_")
-    created = unix_timestamp()
+    reasoning = reasoning or scenario.name in THINKING_SCENARIOS
+    message: dict[str, Any] = {
+        "role": "assistant",
+        "content": None,
+        "refusal": None,
+        "annotations": [],
+    }
 
     if scenario.name in TOOL_SCENARIOS:
         name, arguments = serialize_tool_call(scenario, tool_call)
-        return {
-            "id": completion_id,
-            "object": "chat.completion",
-            "created": created,
-            "model": scenario.base_model,
-            "choices": [
-                {
-                    "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": None,
-                        "tool_calls": [
-                            {
-                                "id": generate_id("call_"),
-                                "type": "function",
-                                "function": {"name": name, "arguments": arguments},
-                            }
-                        ],
-                    },
-                    "finish_reason": "tool_calls",
-                    "logprobs": None,
-                }
-            ],
-            "usage": {
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": 18,
-                "total_tokens": prompt_tokens + 18,
-            },
-        }
+        message["tool_calls"] = [
+            {
+                "id": generate_id("call_"),
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+        ]
+        finish_reason, completion_tokens = "tool_calls", 18
+    elif scenario.name == "mock-refusal":
+        message["refusal"] = REFUSAL_TEXT
+        finish_reason, completion_tokens = "stop", estimate_tokens(REFUSAL_TEXT)
+    else:
+        text = assistant_text(scenario, prompt_text)
+        finish_reason = "stop"
+        if scenario.name == "mock-max-tokens":
+            text, finish_reason = truncate_text(text), "length"
+        message["content"] = text
+        completion_tokens = estimate_tokens(text)
 
-    response_text = assistant_text(scenario, prompt_text)
-    completion_tokens = estimate_tokens(response_text)
     return {
-        "id": completion_id,
+        "id": generate_id("chatcmpl_"),
         "object": "chat.completion",
-        "created": created,
+        "created": unix_timestamp(),
         "model": scenario.base_model,
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": response_text},
-                "finish_reason": "stop",
+                "message": message,
+                "finish_reason": finish_reason,
                 "logprobs": None,
             }
         ],
-        "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        },
+        "usage": chat_usage(prompt_tokens, completion_tokens, reasoning),
     }
 
 
@@ -178,80 +199,60 @@ async def stream_chat_completion(
     scenario: Scenario,
     messages: list[dict[str, Any]],
     tool_call: tuple[str, dict[str, Any]] = DEFAULT_TOOL_CALL,
+    *,
+    reasoning: bool = False,
 ) -> AsyncIterator[str]:
-    prompt_text = extract_prompt_text(messages)
-    prompt_tokens = estimate_tokens(prompt_text)
-    completion_id = generate_id("chatcmpl_")
-    created = unix_timestamp()
-    events: list[str] = []
+    completion = build_chat_completion(
+        scenario, messages, tool_call, reasoning=reasoning
+    )
+    choice = completion["choices"][0]
+    message = choice["message"]
 
-    if scenario.name in TOOL_SCENARIOS:
-        events.extend(
-            _tool_stream_events(
-                completion_id=completion_id,
-                created=created,
-                model=scenario.base_model,
-                prompt_tokens=prompt_tokens,
-                tool_call=serialize_tool_call(scenario, tool_call),
-            )
-        )
-    else:
-        response_text = assistant_text(
-            scenario, prompt_text, prefix="Mock stream for: "
-        )
-        completion_tokens = estimate_tokens(response_text)
+    def chunk(delta: dict[str, Any], finish_reason: str | None = None) -> str:
+        payload = {
+            "id": completion["id"],
+            "object": "chat.completion.chunk",
+            "created": completion["created"],
+            "model": completion["model"],
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        }
+        if finish_reason is not None:
+            payload["usage"] = completion["usage"]
+        return openai_sse(payload)
+
+    events = [chunk({"role": "assistant", "content": ""})]
+    if message.get("tool_calls"):
+        call = message["tool_calls"][0]
         events.append(
-            openai_sse(
+            chunk(
                 {
-                    "id": completion_id,
-                    "object": "chat.completion.chunk",
-                    "created": created,
-                    "model": scenario.base_model,
-                    "choices": [
+                    "tool_calls": [
                         {
                             "index": 0,
-                            "delta": {"role": "assistant"},
-                            "finish_reason": None,
+                            "id": call["id"],
+                            "type": "function",
+                            "function": {
+                                "name": call["function"]["name"],
+                                "arguments": "",
+                            },
                         }
-                    ],
+                    ]
                 }
             )
         )
-        for part in chunk_text(response_text):
-            events.append(
-                openai_sse(
-                    {
-                        "id": completion_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": scenario.base_model,
-                        "choices": [
-                            {
-                                "index": 0,
-                                "delta": {"content": part},
-                                "finish_reason": None,
-                            }
-                        ],
-                    }
-                )
-            )
-        events.append(
-            openai_sse(
-                {
-                    "id": completion_id,
-                    "object": "chat.completion.chunk",
-                    "created": created,
-                    "model": scenario.base_model,
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                    "usage": {
-                        "prompt_tokens": prompt_tokens,
-                        "completion_tokens": completion_tokens,
-                        "total_tokens": prompt_tokens + completion_tokens,
-                    },
-                }
-            )
+        events.extend(
+            chunk({"tool_calls": [{"index": 0, "function": {"arguments": fragment}}]})
+            for fragment in chunk_json(call["function"]["arguments"])
         )
-
+    elif message["refusal"]:
+        events.extend(
+            chunk({"refusal": part}) for part in chunk_text(message["refusal"])
+        )
+    else:
+        prefix = "Mock stream for: "
+        text = message["content"].replace("Mock response for: ", prefix, 1)
+        events.extend(chunk({"content": part}) for part in chunk_text(text))
+    events.append(chunk({}, choice["finish_reason"]))
     events.append("data: [DONE]\n\n")
     async for event in stream_with_delay(events, scenario_name=scenario.name):
         yield event
@@ -310,138 +311,6 @@ async def stream_legacy_completion(
         yield event
 
 
-async def stream_response(
-    scenario: Scenario,
-    input_value: Any,
-    output_text: str,
-) -> AsyncIterator[str]:
-    from app.common import extract_input_text
-
-    prompt_text = extract_input_text(input_value)
-    input_tokens = estimate_tokens(prompt_text)
-    output_tokens = estimate_tokens(output_text)
-    response_id = generate_id("resp_")
-    message_id = generate_id("msg_")
-    created = unix_timestamp()
-    events: list[str] = []
-
-    events.append(
-        openai_sse(
-            {
-                "type": "response.created",
-                "response": {
-                    "id": response_id,
-                    "object": "response",
-                    "created_at": created,
-                    "status": "in_progress",
-                    "model": scenario.base_model,
-                    "output": [],
-                },
-            }
-        )
-    )
-    events.append(
-        openai_sse(
-            {
-                "type": "response.output_item.added",
-                "output_index": 0,
-                "item": {
-                    "id": message_id,
-                    "type": "message",
-                    "role": "assistant",
-                    "status": "in_progress",
-                    "content": [],
-                },
-            }
-        )
-    )
-    events.append(
-        openai_sse(
-            {
-                "type": "response.content_part.added",
-                "output_index": 0,
-                "content_index": 0,
-                "part": {"type": "output_text", "text": ""},
-            }
-        )
-    )
-    for part in chunk_text(output_text):
-        events.append(
-            openai_sse(
-                {
-                    "type": "response.output_text.delta",
-                    "output_index": 0,
-                    "content_index": 0,
-                    "delta": part,
-                }
-            )
-        )
-    events.append(
-        openai_sse(
-            {
-                "type": "response.output_text.done",
-                "output_index": 0,
-                "content_index": 0,
-                "text": output_text,
-            }
-        )
-    )
-    events.append(
-        openai_sse(
-            {
-                "type": "response.content_part.done",
-                "output_index": 0,
-                "content_index": 0,
-                "part": {"type": "output_text", "text": output_text},
-            }
-        )
-    )
-    events.append(
-        openai_sse(
-            {
-                "type": "response.output_item.done",
-                "output_index": 0,
-                "item": {
-                    "id": message_id,
-                    "type": "message",
-                    "role": "assistant",
-                    "status": "completed",
-                    "content": [{"type": "output_text", "text": output_text}],
-                },
-            }
-        )
-    )
-    events.append(
-        openai_sse(
-            {
-                "type": "response.completed",
-                "response": {
-                    "id": response_id,
-                    "object": "response",
-                    "created_at": created,
-                    "status": "completed",
-                    "model": scenario.base_model,
-                    "output": [
-                        {
-                            "id": message_id,
-                            "type": "message",
-                            "role": "assistant",
-                            "content": [{"type": "output_text", "text": output_text}],
-                        }
-                    ],
-                    "usage": {
-                        "input_tokens": input_tokens,
-                        "output_tokens": output_tokens,
-                        "total_tokens": input_tokens + output_tokens,
-                    },
-                },
-            }
-        )
-    )
-    async for event in stream_with_delay(events, scenario_name=scenario.name):
-        yield event
-
-
 def function_call_item(name: str, arguments: str) -> dict[str, Any]:
     return {
         "id": generate_id("fc_"),
@@ -453,74 +322,223 @@ def function_call_item(name: str, arguments: str) -> dict[str, Any]:
     }
 
 
-async def stream_response_tool_call(
-    scenario: Scenario, input_value: Any, item: dict[str, Any]
-) -> AsyncIterator[str]:
+def build_response(
+    scenario: Scenario,
+    payload: dict[str, Any],
+    output_text: str,
+    tool_item: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A complete Responses API object, with reasoning, refusal and incomplete cases."""
     from app.common import extract_input_text
 
+    input_value = payload.get("input", "")
+    reasoning_config = payload.get("reasoning")
+    include = payload.get("include") or []
+    output: list[dict[str, Any]] = []
+    reasoning_tokens = 0
+
+    if scenario.name in THINKING_SCENARIOS or isinstance(reasoning_config, dict):
+        summarize = scenario.name in THINKING_SCENARIOS or (
+            isinstance(reasoning_config, dict) and reasoning_config.get("summary")
+        )
+        output.append(
+            {
+                "id": generate_id("rs_"),
+                "type": "reasoning",
+                "summary": (
+                    [{"type": "summary_text", "text": THINKING_SUMMARY}]
+                    if summarize
+                    else []
+                ),
+                "encrypted_content": (
+                    mock_signature()
+                    if "reasoning.encrypted_content" in include
+                    else None
+                ),
+                "status": "completed",
+            }
+        )
+        reasoning_tokens = REASONING_TOKENS
+
+    status, incomplete_details = "completed", None
+    if tool_item:
+        output.append(tool_item)
+        output_tokens = 18
+    else:
+        if scenario.name == "mock-refusal":
+            part = {"type": "refusal", "refusal": REFUSAL_TEXT}
+            output_tokens = estimate_tokens(REFUSAL_TEXT)
+        else:
+            if scenario.name == "mock-max-tokens":
+                output_text = truncate_text(output_text)
+                status = "incomplete"
+                incomplete_details = {"reason": "max_output_tokens"}
+            part = {"type": "output_text", "text": output_text, "annotations": []}
+            output_tokens = estimate_tokens(output_text)
+        output.append(
+            {
+                "id": generate_id("msg_"),
+                "type": "message",
+                "role": "assistant",
+                "status": status,
+                "content": [part],
+            }
+        )
+
     input_tokens = estimate_tokens(extract_input_text(input_value))
-    response = {
+    output_tokens += reasoning_tokens
+    return {
         "id": generate_id("resp_"),
         "object": "response",
         "created_at": unix_timestamp(),
-        "status": "in_progress",
+        "status": status,
+        "error": None,
+        "incomplete_details": incomplete_details,
         "model": scenario.base_model,
-        "output": [],
+        "output": output,
+        "parallel_tool_calls": True,
+        "tools": payload.get("tools") or [],
+        "usage": {
+            "input_tokens": input_tokens,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens": output_tokens,
+            "output_tokens_details": {"reasoning_tokens": reasoning_tokens},
+            "total_tokens": input_tokens + output_tokens,
+        },
+        "_input": input_value,
     }
-    base = {"output_index": 0, "item_id": item["id"]}
-    events = [
-        openai_sse({"type": "response.created", "response": response}),
-        openai_sse(
+
+
+def response_events(record: dict[str, Any]) -> list[str]:
+    """The SSE events the Responses API streams for a finished response."""
+    response = {k: v for k, v in record.items() if not k.startswith("_")}
+    events: list[dict[str, Any]] = []
+    in_progress = {
+        **response,
+        "status": "in_progress",
+        "output": [],
+        "incomplete_details": None,
+        "usage": None,
+    }
+    events.append({"type": "response.created", "response": in_progress})
+    events.append({"type": "response.in_progress", "response": in_progress})
+
+    for output_index, item in enumerate(response["output"]):
+        ids = {"item_id": item["id"], "output_index": output_index}
+        events.append(
             {
                 "type": "response.output_item.added",
-                "output_index": 0,
-                "item": {**item, "status": "in_progress", "arguments": ""},
+                "output_index": output_index,
+                "item": _empty_item(item),
             }
-        ),
-    ]
-    for fragment in chunk_json(item["arguments"]):
-        events.append(
-            openai_sse(
+        )
+        if item["type"] == "reasoning":
+            for summary_index, summary in enumerate(item["summary"]):
+                at = {**ids, "summary_index": summary_index}
+                empty = {"type": "summary_text", "text": ""}
+                events.append(
+                    {
+                        "type": "response.reasoning_summary_part.added",
+                        **at,
+                        "part": empty,
+                    }
+                )
+                events.extend(
+                    {
+                        "type": "response.reasoning_summary_text.delta",
+                        **at,
+                        "delta": part,
+                    }
+                    for part in chunk_text(summary["text"])
+                )
+                events.append(
+                    {
+                        "type": "response.reasoning_summary_text.done",
+                        **at,
+                        "text": summary["text"],
+                    }
+                )
+                events.append(
+                    {
+                        "type": "response.reasoning_summary_part.done",
+                        **at,
+                        "part": summary,
+                    }
+                )
+        elif item["type"] == "function_call":
+            events.extend(
+                {"type": "response.function_call_arguments.delta", **ids, "delta": part}
+                for part in chunk_json(item["arguments"])
+            )
+            events.append(
                 {
-                    "type": "response.function_call_arguments.delta",
-                    **base,
-                    "delta": fragment,
+                    "type": "response.function_call_arguments.done",
+                    **ids,
+                    "name": item["name"],
+                    "arguments": item["arguments"],
                 }
             )
-        )
-    events.append(
-        openai_sse(
+        elif item["type"] == "message":
+            for content_index, part in enumerate(item["content"]):
+                at = {**ids, "content_index": content_index}
+                if part["type"] == "refusal":
+                    empty, kind, text = (
+                        {"type": "refusal", "refusal": ""},
+                        "refusal",
+                        part["refusal"],
+                    )
+                else:
+                    empty, kind, text = (
+                        {"type": "output_text", "text": "", "annotations": []},
+                        "output_text",
+                        part["text"],
+                    )
+                events.append(
+                    {"type": "response.content_part.added", **at, "part": empty}
+                )
+                for piece in chunk_text(text):
+                    event = {"type": f"response.{kind}.delta", **at, "delta": piece}
+                    if kind == "output_text":
+                        event["logprobs"] = []
+                    events.append(event)
+                done = {"type": f"response.{kind}.done", **at}
+                if kind == "refusal":
+                    done["refusal"] = text
+                else:
+                    done.update({"text": text, "logprobs": []})
+                events.append(done)
+                events.append(
+                    {"type": "response.content_part.done", **at, "part": part}
+                )
+        events.append(
             {
-                "type": "response.function_call_arguments.done",
-                **base,
-                "arguments": item["arguments"],
+                "type": "response.output_item.done",
+                "output_index": output_index,
+                "item": item,
             }
         )
+
+    final = (
+        "response.incomplete"
+        if response["status"] == "incomplete"
+        else "response.completed"
     )
-    events.append(
-        openai_sse(
-            {"type": "response.output_item.done", "output_index": 0, "item": item}
-        )
-    )
-    events.append(
-        openai_sse(
-            {
-                "type": "response.completed",
-                "response": {
-                    **response,
-                    "status": "completed",
-                    "output": [item],
-                    "usage": {
-                        "input_tokens": input_tokens,
-                        "output_tokens": 18,
-                        "total_tokens": input_tokens + 18,
-                    },
-                },
-            }
-        )
-    )
-    async for event in stream_with_delay(events, scenario_name=scenario.name):
-        yield event
+    events.append({"type": final, "response": response})
+    return [
+        openai_sse({**event, "sequence_number": number})
+        for number, event in enumerate(events)
+    ]
+
+
+def _empty_item(item: dict[str, Any]) -> dict[str, Any]:
+    empty = {**item, "status": "in_progress"}
+    if item["type"] == "reasoning":
+        empty["summary"] = []
+    elif item["type"] == "function_call":
+        empty["arguments"] = ""
+    elif item["type"] == "message":
+        empty["content"] = []
+    return empty
 
 
 def chunk_json(serialized: str) -> list[str]:
@@ -540,99 +558,8 @@ def serialize_tool_call(
 def assistant_text(
     scenario: Scenario, prompt_text: str, *, prefix: str = "Mock response for: "
 ) -> str:
-    if scenario.name == "mock-text":
+    if scenario.name in {"mock-text", *THINKING_SCENARIOS}:
         return "Hello. It's nice to meet you."
     if scenario.name == TOOL_DONE_SCENARIO:
         return TOOL_RESULT_REPLY
     return f"{prefix}{prompt_text or 'empty prompt'}"
-
-
-def _tool_stream_events(
-    *,
-    completion_id: str,
-    created: int,
-    model: str,
-    prompt_tokens: int,
-    tool_call: tuple[str, str],
-) -> list[str]:
-    name, arguments = tool_call
-    call_id = generate_id("call_")
-    events: list[str] = []
-    events.append(
-        openai_sse(
-            {
-                "id": completion_id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [
-                    {"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}
-                ],
-            }
-        )
-    )
-    events.append(
-        openai_sse(
-            {
-                "id": completion_id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": call_id,
-                                    "type": "function",
-                                    "function": {"name": name, "arguments": ""},
-                                }
-                            ]
-                        },
-                        "finish_reason": None,
-                    }
-                ],
-            }
-        )
-    )
-    for fragment in chunk_json(arguments):
-        events.append(
-            openai_sse(
-                {
-                    "id": completion_id,
-                    "object": "chat.completion.chunk",
-                    "created": created,
-                    "model": model,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "delta": {
-                                "tool_calls": [
-                                    {"index": 0, "function": {"arguments": fragment}}
-                                ]
-                            },
-                            "finish_reason": None,
-                        }
-                    ],
-                }
-            )
-        )
-    events.append(
-        openai_sse(
-            {
-                "id": completion_id,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model,
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
-                "usage": {
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": 18,
-                    "total_tokens": prompt_tokens + 18,
-                },
-            }
-        )
-    )
-    return events

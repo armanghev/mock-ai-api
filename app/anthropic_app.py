@@ -7,11 +7,13 @@ from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.middleware import Middleware
 from starlette.routing import Route
 
 from app.anthropic import builders, catalog
 from app.errors import (
     InvalidRequestBody,
+    RequestIdMiddleware,
     anthropic_http_error,
     anthropic_validation_error,
     require_json_object,
@@ -58,16 +60,24 @@ async def create_message(request: Request) -> Response:
     error_response = catalog.maybe_raise_error(scenario)
     if error_response is not None:
         return JSONResponse(
-            status_code=error_response["status_code"], content=error_response["body"]
+            status_code=error_response["status_code"],
+            content=error_response["body"],
+            headers=error_response["headers"],
         )
 
     if payload.stream:
         return StreamingResponse(
-            builders.stream_message(scenario, payload.messages, tool_call),
+            builders.stream_message(
+                scenario, payload.messages, tool_call, thinking=payload.thinking
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    return JSONResponse(builders.build_message(scenario, payload.messages, tool_call))
+    return JSONResponse(
+        builders.build_message(
+            scenario, payload.messages, tool_call, thinking=payload.thinking
+        )
+    )
 
 
 async def count_message_tokens(request: Request) -> Response:
@@ -234,6 +244,7 @@ async def delete_file(request: Request) -> Response:
 def create_app() -> Starlette:
     return Starlette(
         debug=True,
+        middleware=[Middleware(RequestIdMiddleware, provider="anthropic")],
         exception_handlers={
             JSONDecodeError: anthropic_validation_error,
             InvalidRequestBody: anthropic_validation_error,

@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mock-ai-api"
-version = "0.1.1"
+version = "0.1.2"
 description = "A local mock API for testing OpenAI- and Anthropic-compatible clients."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Arman Ghevondyan" }]
 dependencies = [
     "fastapi==0.115.14",
@@ -17,10 +18,15 @@ dependencies = [
     "uvicorn>=0.32.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/armanghev/mock-ai-api"
+Repository = "https://github.com/armanghev/mock-ai-api"
+Issues = "https://github.com/armanghev/mock-ai-api/issues"
+
 [project.optional-dependencies]
 dev = [
-    "anthropic==0.76.0",
-    "openai==2.16.0",
+    "anthropic==2.25.0",
+    "openai==3.76.1",
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
     "ruff==0.16.0",

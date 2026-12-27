@@ -278,3 +278,18 @@ def ends_with_tool_output(history: Any) -> bool:
         isinstance(block, dict) and block.get("type") == "tool_result"
         for block in content
     )
+
+
+THINKING_SUMMARY = "The user asked something simple, so a short, direct answer fits."
+REFUSAL_TEXT = "I can't help with that request."
+
+
+def mock_signature() -> str:
+    """Opaque stand-in for an encrypted thinking signature or reasoning payload."""
+    return f"EqMBCkgIAhABGAIiQ{uuid.uuid4().hex}{uuid.uuid4().hex}"
+
+
+def truncate_text(text: str) -> str:
+    """Cut text mid-answer, the way a max-token stop does."""
+    words = text.split()
+    return " ".join(words[: max(1, len(words) // 2)])
