@@ -69,7 +69,7 @@ def test_responses_streams_function_call_for_declared_tool(openai_client) -> Non
         "POST",
         "/v1/responses",
         json={
-            "model": "gpt-5:mock-tool-call",
+            "model": "gpt-6.3-astra:mock-tool-call",
             "stream": True,
             "input": [{"role": "user", "content": "list files"}],
             "tools": CODEX_TOOLS,
@@ -102,7 +102,7 @@ def test_responses_replies_with_text_after_tool_output(openai_client) -> None:
         "POST",
         "/v1/responses",
         json={
-            "model": "gpt-5:mock-tool-call",
+            "model": "gpt-6.3-astra:mock-tool-call",
             "stream": True,
             "tools": CODEX_TOOLS,
             "input": [
@@ -127,7 +127,11 @@ def test_responses_replies_with_text_after_tool_output(openai_client) -> None:
 def test_responses_non_streaming_tool_call(openai_client) -> None:
     response = openai_client.post(
         "/v1/responses",
-        json={"model": "gpt-5:mock-tool-call", "input": "hi", "tools": CODEX_TOOLS},
+        json={
+            "model": "gpt-6.3-astra:mock-tool-call",
+            "input": "hi",
+            "tools": CODEX_TOOLS,
+        },
     )
     assert response.status_code == 200
     item = response.json()["output"][0]
@@ -139,7 +143,7 @@ def test_chat_and_messages_use_declared_tools(openai_client, anthropic_client) -
     chat = openai_client.post(
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-tool-call",
+            "model": "gpt-6.1-terra:mock-tool-call",
             "messages": [{"role": "user", "content": "run"}],
             "tools": [
                 {
@@ -156,7 +160,7 @@ def test_chat_and_messages_use_declared_tools(openai_client, anthropic_client) -
     message = anthropic_client.post(
         "/v1/messages",
         json={
-            "model": "claude-sonnet-4-20250514:mock-tool-use",
+            "model": "claude-sonnet-5-6:mock-tool-use",
             "max_tokens": 64,
             "messages": [{"role": "user", "content": "run"}],
             "tools": [
@@ -178,7 +182,11 @@ def test_chat_and_messages_use_declared_tools(openai_client, anthropic_client) -
 def test_approval_scenario_requests_escalation(openai_client) -> None:
     response = openai_client.post(
         "/v1/responses",
-        json={"model": "gpt-5:mock-tool-approval", "input": "hi", "tools": CODEX_TOOLS},
+        json={
+            "model": "gpt-6.3-astra:mock-tool-approval",
+            "input": "hi",
+            "tools": CODEX_TOOLS,
+        },
     )
     arguments = json.loads(response.json()["output"][0]["arguments"])
     assert arguments["cmd"] == "date"
@@ -227,7 +235,7 @@ def test_chat_completion_answers_in_text_after_tool_message(openai_client) -> No
     body = openai_client.post(
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-tool-call",
+            "model": "gpt-6.1-terra:mock-tool-call",
             "messages": [
                 {"role": "user", "content": "run"},
                 {"role": "assistant", "tool_calls": []},
@@ -246,7 +254,7 @@ def test_chat_completion_streams_tool_call_for_mock_tool_call(openai_client) -> 
         "POST",
         "/v1/chat/completions",
         json={
-            "model": "gpt-4.1:mock-tool-call",
+            "model": "gpt-6.1-terra:mock-tool-call",
             "stream": True,
             "messages": [{"role": "user", "content": "run"}],
         },
@@ -259,7 +267,7 @@ def test_messages_answer_in_text_after_tool_result(anthropic_client) -> None:
     body = anthropic_client.post(
         "/v1/messages",
         json={
-            "model": "claude-sonnet-4-20250514:mock-tool-use",
+            "model": "claude-sonnet-5-6:mock-tool-use",
             "max_tokens": 64,
             "messages": [
                 {"role": "user", "content": "run"},
